@@ -1,0 +1,262 @@
+# asciiamp
+
+A music player for the terminal, drawn in plain ASCII, with a visualizer that
+follows the sound you are hearing.
+
+```
++- PLAYING -------------------------------------------------+
+| |> Neon Backspace                                         |
+|    The Carriage Returns                                   |
+| 00:12 [################>-----------------------] 00:30    |
+| volume [########--]  80%   shuffle off   repeat off       |
++------------------------------------------------- 1 of 8 --+
++- BARS ----------------------------------------------------+
+|          --                      --                       |
+| --       ##    ==          --    ##  ++                   |
+| ##  --   ##    ##  ..  --  ##    ##  ##  ++  --           |
+| ##  ##   ##    ##  ##  ##  ##    ##  ##  ##  ##  ==       |
++---------------------------------------------- v changes --+
+```
+
+Plays **MP3, FLAC, OGG, Opus and WAV**. It cannot read M4A, AAC, WebM or WMA;
+such files are left out and counted in a message.
+
+## The app
+
+Double-click `dist\asciiamp.exe`. It is a single file that needs no Python, so
+you can copy it anywhere. The first time it asks for your music folder; after
+that it opens the same folder again. Press `o` to choose another one.
+
+To build it yourself, set up Python as described below, then run
+`pip install -r requirements-dev.txt` in that environment and `.\build.cmd`.
+The app is not signed, so Windows may warn about it on other computers.
+
+## Run it with Python instead
+
+Made for Windows 10/11 with Windows Terminal and Python 3.12 or newer
+(developed and tested on Python 3.14). In this folder, run:
+
+```powershell
+python -m venv "$env:USERPROFILE\.venvs\asciiamp"
+& "$env:USERPROFILE\.venvs\asciiamp\Scripts\python.exe" -m pip install -r requirements.txt
+```
+
+`play.cmd` looks for a `.venv` in this folder first, then for that one. The
+second place exists because Windows cannot install the libraries when the
+folder's own path is very long.
+
+Then start it:
+
+```powershell
+.\play.cmd "C:\path\to\music"
+```
+
+Subfolders are included. Without a folder it behaves like the app. No music at hand? This writes a few short tunes, and
+some deliberately broken files, to `demo_music`:
+
+```powershell
+& "$env:USERPROFILE\.venvs\asciiamp\Scripts\python.exe" tools\make_demo_music.py
+```
+
+## Keys
+
+| Key | Action |
+|---|---|
+| `Space` | play / pause |
+| `n` / `p` | next / previous (`p` restarts the track after 3 seconds) |
+| `Left` / `Right` | seek 5 seconds |
+| `+` / `-` on the numpad | volume |
+| `s` | shuffle on / off |
+| `r` | repeat: off, all, one |
+| `v` | next visualizer; there are thirteen |
+| `l` | lyrics on / off |
+| `,` / `.` | show the lyrics half a second earlier / later |
+| `e` | even loudness on / off |
+| media keys | play, pause and skip, in any window |
+| `Up` / `Down`, `PgUp` / `PgDn`, `Home` / `End` | move through the list |
+| `Enter` | play the selected track |
+| `/` | search title, artist, album and filename; accents do not matter |
+| `Esc` | leave search and show everything |
+| `d` | download a song from the internet |
+| `Delete` | delete the selected song (asks first) |
+| `c` | customize colors and layout |
+| `o` | open another music folder |
+| `?` | help |
+| `q` | quit |
+
+While the search box is active, letters go into the box. `Enter` plays the
+match and gives the keys back to the player.
+
+## Carrying on
+
+The player starts with the song and the spot where you left it, with the same
+volume, shuffle, repeat and lyrics settings. A shuffled round also goes on, so
+songs you have already heard do not come back early. The place is saved every few
+seconds, so closing the window is fine.
+
+## Media keys
+
+Play, pause and skip on the keyboard or headphones also work while you use
+another program. Windows sends them to the player that was used last, and shows
+the song in its volume popup.
+
+## Even loudness
+
+Every song is measured once, in the background, and then plays about as loud as
+the others (-14 LUFS, like the big streaming services). Until a new song has been
+measured its loudness is a guess that is corrected gently. `e` turns this off and
+on. The files are not changed.
+
+## Lyrics
+
+Press `l`. In a wide window the lyrics appear beside the songs, in a narrow one in
+place of the visualizer. The line being sung is highlighted.
+
+- They come from [LRCLIB](https://lrclib.net), a free collection made by its
+  users, so some songs have none and mistakes happen. The title and artist are
+  sent there, only while the lyrics are shown. Found lyrics are kept.
+- `not timed` means that the times are unknown or made for a version of another
+  length; the text then scrolls along at an even pace.
+- If the lines come too late or too early, press `,` or `.`. This is remembered
+  for each song.
+- A `.lrc` file with the same name next to the song is used first.
+
+## Customizing
+
+Press `c`. The player stays visible and shows every change at once.
+
+- `Up` / `Down` picks a row, `Left` / `Right` changes it. Clicking a value works
+  too. `Esc` closes the window; everything is remembered for next time.
+- **Theme**: green, ocean, purple, candy, sunset, amber, fire, neon, mono, and
+  paper, which is light.
+- **Colors**: each of the 11 colors can be changed on its own. `Enter` lets you
+  type one, such as `orange`, `light blue` or `#ff8800`; `Delete` brings back
+  the original. Your colors stay with the theme you made them in, so trying
+  another theme does not lose them. `Delete` on the theme row removes them.
+- **Layout**: which visualizer is shown, or none; its size; what the bars are
+  made of; the style of the frames; the banner on or off. The banner and the
+  visualizer still make way when the window is too small for them.
+
+## Shuffle
+
+Press `s`. Every song plays once before any song comes back, also when you pick
+songs yourself in between. Songs of the same artist are kept apart where that is
+possible. With repeat set to all, each round gets a new order, and the songs you
+heard last do not come back early in the next one.
+
+## Deleting songs
+
+Select a song and press `Delete`. The player asks first: `y` moves the file to
+the Windows Recycle Bin, `n` or `Esc` keeps it. To get a song back, restore it
+from the Recycle Bin and start the player again.
+
+If the song is playing, the next one starts. Where Windows has no Recycle Bin,
+such as USB sticks and network drives, the player refuses and keeps the file.
+
+## Downloading songs
+
+Press `d`, type a song name or paste a link, and press `Enter` to search. Pick a
+result with `Up` / `Down` and press `Enter` again to download it. You can queue
+several, close the window with `Esc` and keep listening: new songs appear at the
+end of the list, and in their alphabetical place the next time you start.
+
+- Names search YouTube. Links work for any site yt-dlp supports, one song at a
+  time; playlists and live streams are refused.
+- Songs are saved as Opus in the folder that is open. If the song you pick is
+  marked `have it`, it is already there.
+- The player keeps its own yt-dlp in `%LOCALAPPDATA%\asciiamp`. It is fetched
+  from the official releases on first use (about 20 MB) and checked for updates
+  once a day when you search. Your own yt-dlp and its settings are not used.
+- It needs ffmpeg, and Deno for YouTube:
+  `winget install Gyan.FFmpeg` and `winget install DenoLand.Deno`.
+- Quitting stops a running download and removes the unfinished file.
+
+Only download music you are allowed to save; YouTube's terms restrict it.
+
+## The visualizer
+
+- **Bars**: log-spaced bands from 40 Hz to 16 kHz. They rise fast and fall
+  smoothly; the small markers show recent peaks.
+- **Waveform**: 0.03 seconds of the sound itself, held steady.
+- **Mirror**: bars with the bass in the middle and the treble at both sides.
+- **Stars**: a flight through space that speeds up with the bass.
+- **Donut**: turns in 3D, faster with the bass, and bulges where it is loud.
+- **Horizon**: a drive towards the sun, between mountains made of the music.
+- **Galaxy**: a turning spiral. Bass lights up the core, treble the outer arms.
+- **Helix**: a turning double helix, wide where the music is loud.
+- **Fireworks**: a big one for every beat, smaller ones for the drums in between
+  and sparkles for the cymbals. It takes a few seconds to learn the tempo of a
+  song; until then it follows the drums alone.
+- **Sea**: slow waves under the moon, with a small boat. Bass moves the waves in
+  front, treble those far away. The calmest one.
+- **City**: a skyline at night. Every building is a pitch: the louder, the taller
+  and the more windows are lit. Cars drive by on the beat.
+- **Vinyl**: a record with the music in its grooves, bass near the label. The arm
+  nods with the beat.
+- **Jellyfish**: they swim with the beat, glow when it is loud, and every tentacle
+  waves to its own pitch.
+
+`v` goes through them in this order. The customize window (`c`) also has them,
+and going left there goes back one.
+
+It ignores the volume setting and adjusts itself to quiet and loud songs.
+
+## Good to know
+
+- **Missing tags**: artist and title are taken from the filename
+  (`Artist - Title [video id].opus`). The player
+  never changes your files; it only removes a song when you delete it.
+- **Broken files** are marked in red and skipped. In damaged files the player
+  jumps over the bad part if it can; some badly damaged MP3 and Opus files
+  still end early.
+- **Unplugged or changed sound output**: playback moves to the new Windows
+  default output. If there is none, it pauses; `Space` tries again.
+- **The remembered folder, place and look** are stored in
+  `%APPDATA%\asciiamp\settings.json`; loudness and lyrics in
+  `%LOCALAPPDATA%\asciiamp`.
+- **Large folders** open at once. Tags are read in the background, so for a
+  while search only finds what is in the filenames.
+- **No colors?** Check that the environment variable `NO_COLOR` is not set.
+
+## How it works
+
+| File | Job |
+|---|---|
+| `asciiamp/engine.py` | decodes ahead in one thread, feeds the sound card from another |
+| `asciiamp/devices.py` | asks Windows for the default sound output |
+| `asciiamp/folders.py` | the folder window, and remembering the folder |
+| `asciiamp/settings.py` | the file with everything that is remembered |
+| `asciiamp/look.py` | themes, own colors and layout choices |
+| `asciiamp/loudness.py` | measures songs, so that all play equally loud |
+| `asciiamp/mediakeys.py` | the media controls of Windows |
+| `asciiamp/lyrics.py` | finds lyrics and the line being sung |
+| `asciiamp/recycle.py` | moves deleted songs to the Recycle Bin |
+| `asciiamp/com.py` | helper to call Windows |
+| `asciiamp/downloads.py` | searches and downloads with yt-dlp, and keeps it up to date |
+| `asciiamp/process.py` | runs yt-dlp so that it can always be stopped |
+| `asciiamp/player.py` | playlist order, shuffle, repeat, skipping broken files |
+| `asciiamp/library.py` | finds files, reads tags, search text |
+| `asciiamp/visualizer.py` | FFT and the thirteen pictures; no interface code |
+| `asciiamp/rhythm.py` | hears drum hits, finds the tempo and knows when a beat is due |
+| `asciiamp/panels.py` | the parts of the main screen |
+| `asciiamp/windows.py` | the help, delete, download and customize windows |
+| `asciiamp/ui.py` | the app itself: puts those together and handles the keys |
+
+The sound card callback only copies ready-made samples: no disk access and no
+locks. The visualizer uses the sound card's clock to pick the samples that are
+audible right now, not the ones that were just queued.
+
+## Tests
+
+```powershell
+$py = "$env:USERPROFILE\.venvs\asciiamp\Scripts\python.exe"
+& $py -m pip install -r requirements-dev.txt
+& $py -m pytest
+```
+
+Two more checks, both silent:
+
+```powershell
+& $py tools\stress_playback.py demo_music   # dropouts on the real sound card
+& $py tools\check_library.py "C:\path\to\music"   # does every song open and seek?
+```

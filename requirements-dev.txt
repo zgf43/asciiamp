@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=9
+pytest-asyncio>=1.5
+pyinstaller>=6.22
+winrt-Windows.Media.Control>=4!10.0
