@@ -23,12 +23,14 @@ such files are left out and counted in a message.
 
 ## The app
 
-Double-click `dist\asciiamp.exe`. It is a single file that needs no Python, so
+Download `asciiamp.exe` from the [latest release](../../releases/latest) and
+double-click it. It is a single file for Windows 10/11 that needs no Python, so
 you can copy it anywhere. The first time it asks for your music folder; after
 that it opens the same folder again. Press `o` to choose another one.
 
 To build it yourself, set up Python as described below, then run
-`pip install -r requirements-dev.txt` in that environment and `.\build.cmd`.
+`pip install -r requirements-dev.txt` in that environment and `.\build.cmd`,
+which writes `dist\asciiamp.exe`.
 The app is not signed, so Windows may warn about it on other computers.
 
 ## Run it with Python instead
@@ -261,3 +263,8 @@ Two more checks, both silent:
 & $py tools\stress_playback.py demo_music   # dropouts on the real sound card
 & $py tools\check_library.py "C:\path\to\music"   # does every song open and seek?
 ```
+
+## License
+
+[GPL-3.0](LICENSE): you may use, change and share asciiamp. If you share a changed
+version, its source code must be available under the same license.
