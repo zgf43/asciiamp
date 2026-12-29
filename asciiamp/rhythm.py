@@ -79,7 +79,8 @@ class Rhythm:
         self._rises[:, :-1] = self._rises[:, 1:].copy()
         self._starts[:-1] = self._starts[1:].copy()
         self._starts[-1] = 0
-        self._rises[:, -1] = [rise[part].mean() for part in self._bins]
+        # Recordings with a low sample rate have no high sounds at all.
+        self._rises[:, -1] = [rise[part].mean() if rise[part].size else 0 for part in self._bins]
         if self._now % 20 == 0:
             self._find_tempo()
         if not audible:

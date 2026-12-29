@@ -83,9 +83,7 @@ def test_falloff_does_not_depend_on_the_frame_rate():
 @pytest.mark.parametrize("size", [(1, 1), (2, 1), (1, 9), (7, 3), (76, 7), (240, 60)])
 def test_every_mode_fits_every_size_in_ascii(mode, size):
     width, height = size
-    visualizer = Visualizer()
-    while visualizer.mode != mode:
-        visualizer.switch()
+    visualizer = of(mode)
     noise = np.random.default_rng(0).normal(size=4096).astype(np.float32)
     for samples in (noise, noise * 0, tone(100), noise * 100):
         frame = visualizer.draw(samples, 44100, width, height, DT)

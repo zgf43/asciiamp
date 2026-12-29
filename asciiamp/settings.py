@@ -31,12 +31,19 @@ def _load() -> dict:
 
 def save(name: str, value) -> bool:
     """Save one setting and keep the others. False if that is not possible."""
-    file = settings_file()
-    new = file.with_name(f"settings-{os.getpid()}.tmp")
+    try:
+        return write_json(settings_file(), {**_load(), name: value})
+    except OSError:
+        return False
+
+
+def write_json(file: Path, data: dict) -> bool:
+    """Replace a file at once, so that it is never half written."""
+    new = file.with_name(f"{file.stem}-{os.getpid()}.tmp")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        new.write_text(json.dumps({**_load(), name: value}, indent=2), "utf-8")
-        new.replace(file)  # at once, so the file is never half written
+        new.write_text(json.dumps(data, indent=2), "utf-8")
+        new.replace(file)
     except OSError:
         return False
     return True

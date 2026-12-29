@@ -56,6 +56,14 @@ def test_every_beat_is_shown_at_the_right_moment(bpm, rate, fps):
     assert len(shown) < 2.3 * 11 * bpm / 60
 
 
+def test_the_tempo_is_found_without_high_sounds():
+    """Old voice recordings have a sample rate of 8000: nothing above 4000 Hz."""
+    rhythm = Rhythm()
+    sound, _ = song(120, rate=8000)
+    listen(sound, rate=8000, rhythm=rhythm)
+    assert np.isfinite(rhythm.trust) and rhythm.period == pytest.approx(50, abs=1)
+
+
 def test_the_beat_goes_on_through_a_short_break():
     sound, beats = song(120)
     missing = beats[20]

@@ -207,6 +207,18 @@ def test_measurements_are_kept_until_the_file_changes(tmp_path):
     fourth.close()
 
 
+def test_two_open_windows_keep_each_others_measurements(tmp_path):
+    one, two = Leveler(), Leveler()
+    for leveler, name in ((one, "a.wav"), (two, "b.wav")):
+        leveler.hurry(tone(tmp_path / name, 0.1))
+        wait(lambda: leveler.gain(tmp_path / name) is not None)
+    one.close()
+    two.close()
+    again = Leveler()
+    again.close()
+    assert again.gain(tmp_path / "a.wav") and again.gain(tmp_path / "b.wav")
+
+
 def test_the_playing_song_is_measured_first_and_none_is_forgotten(tmp_path):
     paths = [tone(tmp_path / f"{i}.wav", 0.5, seconds=20) for i in range(4)]
     leveler = Leveler(paths, tmp_path / "l.json")
@@ -415,13 +427,23 @@ def test_songs_with_the_same_filename_have_their_own_lyrics(monkeypatch, tmp_pat
         assert found(finder).lines == [title]
 
 
-def test_a_failure_halfway_keeps_what_was_found(monkeypatch, tmp_path):
+def test_a_lyrics_file_in_the_old_windows_alphabet(tmp_path):
+    for encoding in ("utf-8", "utf-8-sig", "cp1252"):
+        track = Track(tmp_path / f"{encoding}.wav", "S", "A")
+        track.path.with_suffix(".lrc").write_text("[00:01.00]Canción mañana", encoding)
+        finder = LyricsFinder()
+        finder.want(track)
+        assert found(finder).lines == ["Canción mañana"]
+
+
+@pytest.mark.parametrize("problem", [TimeoutError, ValueError])  # or a broken answer
+def test_a_failure_halfway_keeps_what_was_found(monkeypatch, tmp_path, problem):
     asked = []
 
     def flaky(question):
         asked.append(question)
         if len(asked) == 2:
-            raise TimeoutError
+            raise problem
         return [answer("S", "A", 8)]  # usable, but there may be better ones
 
     monkeypatch.setattr(lyrics, "ask", flaky)

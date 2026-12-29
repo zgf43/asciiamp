@@ -89,7 +89,7 @@ def main_app() -> int:
     except Exception:
         traceback.print_exc()
         code = 1
-    if code == 1:
+    if code:
         input("\nPress Enter to close.")
     return code
 

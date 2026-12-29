@@ -933,8 +933,5 @@ class Visualizer:
         )
         self._modes = {mode: kind() for mode, kind in zip(MODES, kinds, strict=True)}
 
-    def switch(self) -> None:
-        self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
-
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         return self._modes[self.mode].draw(samples, rate, width, height, dt)

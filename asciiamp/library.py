@@ -85,6 +85,14 @@ def read_tags(track: Track) -> None:
         pass
 
 
+def _walk(folder: Path):
+    """Every folder with its files, in order, without what was deleted: a whole
+    drive also holds the Recycle Bin."""
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = sorted((d for d in dirs if d.upper() != "$RECYCLE.BIN"), key=str.lower)
+        yield root, sorted(names, key=str.lower)
+
+
 def find_tracks(folder: Path) -> tuple[list[Track], int]:
     """List the playable tracks, and count unsupported audio files.
 
@@ -93,9 +101,8 @@ def find_tracks(folder: Path) -> tuple[list[Track], int]:
     """
     tracks: list[Track] = []
     skipped = 0
-    for root, dirs, names in os.walk(folder):
-        dirs.sort(key=str.lower)
-        for name in sorted(names, key=str.lower):
+    for root, names in _walk(folder):
+        for name in names:
             suffix = Path(name).suffix.lower()
             if suffix in SUPPORTED:
                 path = Path(root, name)
@@ -110,9 +117,9 @@ def problem_with(folder: Path) -> str:
     """Why this folder cannot be played, or an empty string if it can."""
     if not folder.is_dir():
         return f"Not a folder: {folder}"
-    tracks, skipped = find_tracks(folder)
-    if tracks:
-        return ""
+    if any(Path(name).suffix.lower() in SUPPORTED for _, names in _walk(folder) for name in names):
+        return ""  # one song is enough to know
+    _, skipped = find_tracks(folder)
     text = f"No MP3, FLAC, OGG, Opus or WAV files in {folder}"
     if skipped:
         text += f"\n({skipped} files are in formats this player cannot read)"

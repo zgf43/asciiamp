@@ -165,6 +165,7 @@ class DownloadScreen(ModalScreen):
         self.player = player
         self._search: Search | None = None
         self._found_for = ""  # the text that the shown results belong to
+        self._owned: set[str] = set()  # ids of the results that are in the list
 
     def compose(self) -> ComposeResult:
         with Vertical(id="get") as box:
@@ -189,7 +190,7 @@ class DownloadScreen(ModalScreen):
         download = self.downloads.downloads.get(result.id)
         if download is not None:
             return download.label
-        return "have it" if self.player.has(result.id) else ""
+        return "have it" if result.id in self._owned else ""
 
     def _ready_to_download(self) -> bool:
         same = self.input.value.strip() == self._found_for
@@ -204,6 +205,7 @@ class DownloadScreen(ModalScreen):
         if search is not None:
             if search.done:
                 self._search = None
+                self._owned = {r.id for r in search.results if self.player.has(r.id)}
                 self.list.show(search.results, search.message)
                 self._show_hint()
             elif search.message != self.list.message:

@@ -305,6 +305,16 @@ async def test_search_pick_and_download(app):
     assert len(find_tracks(app.downloads.folder)[0]) == 1
 
 
+async def test_songs_that_are_there_are_marked_and_not_fetched_again(app, tmp_path):
+    app.player.add(Track(tmp_path / "Second Song [bbbbbbbbbbb].opus", "Second Song"))
+    async with app.run_test(size=(90, 30)) as pilot:
+        await pilot.press("d", *"good song", "enter")
+        await until(pilot, lambda: "Second Song" in screen_text(app))
+        assert screen_text(app).count("have it") == 1
+        await pilot.press("down", "down", "enter")
+        assert not app.downloads.downloads
+
+
 async def test_failed_download_is_shown(app):
     async with app.run_test(size=(90, 30)) as pilot:
         await pilot.press("d", *"x", "enter")

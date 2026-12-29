@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .library import Track, clean, read_tags, search_key
+from .settings import write_json
 
 SERVICE = "https://lrclib.net/api/search?"
 FITS, NEARLY = 3.0, 8.0  # seconds that the length may differ, for times to be used
@@ -162,7 +163,7 @@ def look_up(title: str, artists: list[str], length: float) -> tuple[str, bool]:
     for question in questions(title, artists):
         try:
             answers = ask(question)
-        except (OSError, http.client.HTTPException):
+        except (OSError, ValueError, http.client.HTTPException):  # or a broken answer
             if best is None:
                 raise
             complete = False
@@ -230,9 +231,13 @@ class LyricsFinder:
     @staticmethod
     def _beside(song: Path) -> str:
         try:
-            return song.with_suffix(".lrc").read_text("utf-8-sig", "replace")
+            data = song.with_suffix(".lrc").read_bytes()
         except OSError:
             return ""
+        try:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:  # older files use the Windows alphabet
+            return data.decode("cp1252", "replace")
 
     @staticmethod
     def _kept(file: Path) -> dict | None:
@@ -245,10 +250,4 @@ class LyricsFinder:
 
     @staticmethod
     def _keep(file: Path, kept: dict) -> None:
-        new = file.with_name(f"{file.stem}-{os.getpid()}.tmp")
-        try:
-            file.parent.mkdir(parents=True, exist_ok=True)
-            new.write_text(json.dumps({"text": "", "asked": 0, **kept}), "utf-8")
-            new.replace(file)
-        except OSError:
-            pass
+        write_json(file, {"text": "", "asked": 0, **kept})

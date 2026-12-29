@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from .settings import write_json
+
 TARGET = -14.0  # LUFS, the same as the big streaming services
 MAX_GAIN = 4.0  # nearly silent recordings are not blown up beyond this
 FIRST_GUESS = 0.6  # for a song that is not measured yet, when none is
@@ -197,10 +199,7 @@ class Leveler:
         return saved if isinstance(saved, dict) else {}
 
     def _save(self) -> None:
-        new = self._file.with_name(f"loudness-{os.getpid()}.tmp")
-        try:
-            self._file.parent.mkdir(parents=True, exist_ok=True)
-            new.write_text(json.dumps(self._saved), "utf-8")
-            new.replace(self._file)
-        except OSError:
-            pass  # they are measured again next time
+        # Another open window may have measured other songs. If this cannot be
+        # saved, they are measured again next time.
+        self._saved = {**self._read(), **self._saved}
+        write_json(self._file, self._saved)

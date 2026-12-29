@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from asciiamp.library import names_from_file, scan
+from asciiamp.library import find_tracks, names_from_file, problem_with, scan
 from asciiamp.player import Player, Playlist
 
 
@@ -25,6 +25,17 @@ def test_scan_reads_tags_and_falls_back_to_the_filename(music):
         assert by_name[name].artist != "Unknown artist"
     assert by_name["05 untagged mono.wav"].title == "05 untagged mono"
     assert by_name["06 broken.mp3"].artist == "Unknown artist"
+
+
+def test_deleted_songs_on_a_whole_drive_stay_deleted(tmp_path):
+    bin_folder = tmp_path / "$RECYCLE.BIN" / "S-1-5"
+    bin_folder.mkdir(parents=True)
+    (bin_folder / "$RAB12CD.mp3").write_bytes(b"x")
+    assert "No MP3" in problem_with(tmp_path)
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "song.mp3").write_bytes(b"x")
+    assert [t.path.name for t in find_tracks(tmp_path)[0]] == ["song.mp3"]
+    assert problem_with(tmp_path) == ""
 
 
 @pytest.mark.parametrize(

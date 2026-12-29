@@ -86,6 +86,16 @@ def test_no_sound_system_is_explained(music, monkeypatch, capsys):
     assert "Press Enter" in prompts[0]
 
 
+def test_a_song_dropped_on_the_app_is_explained_before_it_closes(tmp_path, monkeypatch, capsys):
+    song = tmp_path / "song.mp3"
+    song.write_bytes(b"x")
+    prompts = []
+    monkeypatch.setattr("builtins.input", prompts.append)
+    monkeypatch.setattr(sys, "argv", ["asciiamp", str(song)])
+    assert start.main_app() == 2
+    assert "Not a folder" in capsys.readouterr().out and len(prompts) == 1
+
+
 def test_command_line_mistakes(desk, tmp_path, capsys):
     assert start.main(["a", "b"]) == 2
     assert start.main([str(tmp_path / "missing")]) == 2
