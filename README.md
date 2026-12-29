@@ -39,8 +39,13 @@ warnings. You do not have to take my word for it:
 - **Check your download.** Every [release](../../releases) lists the SHA-256
   checksum of its file. Compare it with what this prints:
   `Get-FileHash .\asciiamp.exe`
-- **Scan it** with your own antivirus, or upload it to
-  [VirusTotal](https://www.virustotal.com).
+- **See the scans.** On 29 December 2026, 63 of the 65 scanners on VirusTotal
+  found nothing in version 1.0.0, Microsoft's among them
+  ([report](https://www.virustotal.com/gui/file/b1767d084cef6662eca792dd79efb59a3afa955247c22368a7bd0da03c1bcca1)).
+  Two did flag it: Bkav Pro and SecureAge. Both gave only a general label, no
+  known virus, and I believe they are false alarms. The app is new, unsigned and
+  packed into one file that unpacks itself when it starts, which some scanners
+  distrust. You can also scan it with your own antivirus.
 - **Build it yourself**, as described below, and never use my file at all.
 
 It goes online only for the lyrics and downloads described below. It has no ads,
