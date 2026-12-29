@@ -3,20 +3,9 @@
 A music player for the terminal, drawn in plain ASCII, with a visualizer that
 follows the sound you are hearing.
 
-```
-+- PLAYING -------------------------------------------------+
-| |> Neon Backspace                                         |
-|    The Carriage Returns                                   |
-| 00:12 [################>-----------------------] 00:30    |
-| volume [########--]  80%   shuffle off   repeat off       |
-+------------------------------------------------- 1 of 8 --+
-+- BARS ----------------------------------------------------+
-|          --                      --                       |
-| --       ##    ==          --    ##  ++                   |
-| ##  --   ##    ##  ..  --  ##    ##  ##  ++  --           |
-| ##  ##   ##    ##  ##  ##  ##    ##  ##  ##  ##  ==       |
-+---------------------------------------------- v changes --+
-```
+![asciiamp playing demo songs with the Train, Jellyfish, City and Vinyl visualizers](demo.gif)
+
+**[Download for Windows](../../releases/latest)**
 
 Plays **MP3, FLAC, OGG, Opus and WAV**. It cannot read M4A, AAC, WebM or WMA;
 such files are left out and counted in a message.
