@@ -646,17 +646,38 @@ def put(frame: Frame, row, column, char, color) -> None:
 class Train:
     """A night train. The song draws the hills it passes, and lights its windows."""
 
-    ENGINE = (
-        r"  ____      _  ",
-        r" |[] |_____|_| ",
-        r" |___|________)",
-        r"-(o)--(o)-(o)=>",
+    # The engine and a wagon, small and large. "o" are wheels, "w" are windows.
+    SMALL = (
+        (
+            r"  ____      _  ",
+            r" |[] |_____|_| ",
+            r" |___|________)",
+            r"-(o)--(o)-(o)=>",
+        ),
+        (
+            r" __________ ",
+            r" |w w w w | ",
+            r" |________| ",
+            r"-(o)----(o)-",
+        ),
     )
-    WAGON = (
-        r" __________ ",
-        r" |        | ",
-        r" |________| ",
-        r"-(o)----(o)-",
+    LARGE = (
+        (
+            r"  _________          ___  ",
+            r"  \  ___  /   __     \_/  ",
+            r"   ||   ||___(__)____|_|_ ",
+            r"   ||___||  .  .  .  .   )",
+            r"  _|_____|__:__:__:__:___)",
+            r"-(o)=(o)===(o)==(o)==(o)\_>",
+        ),
+        (
+            r"   ________________   ",
+            r"  /________________\  ",
+            r"  | ww  ww  ww  ww |  ",
+            r"  |----------------|  ",
+            r"  |________________|  ",
+            r"--(o)-(o)----(o)-(o)--",
+        ),
     )
     SMOKE = 2.4  # seconds until a puff is gone
 
@@ -668,6 +689,8 @@ class Train:
         self._bass = self._treble = 0.0  # smooth, for the hills
         self._far = self._near = np.zeros(0)  # height of the hills in every column
         self._puffs: list[list[float]] = []  # age, and how big
+        self._sky: Frame | None = None  # always the same, so it is drawn once
+        self._steam = 0.0  # seconds since the last small puff
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         self.spectrum.update(samples, rate, 32, dt)
@@ -692,22 +715,32 @@ class Train:
         self._puffs = [puff for puff in self._puffs if puff[0] < self.SMOKE]
         for hit in self._rhythm.update(samples, rate, dt):
             if hit.kind == "beat":
-                self._puffs.append([0.0, 0.5 + 0.5 * hit.strength])
+                self._puffs.append([0.0, 0.55 + 0.45 * hit.strength])
+        self._steam += dt
+        if playing and self._steam > 0.45:  # a little steam all the time
+            self._steam = 0.0
+            self._puffs.append([0.0, 0.22])
 
-        frame = blank(width, height)
+        if self._sky is None or self._sky.chars.shape != (height, width):
+            self._sky = blank(width, height)
+            self._draw_sky(self._sky)
+        frame = Frame(self._sky.chars.copy(), self._sky.colors.copy())
         rail = height - 1
-        self._draw_sky(frame)
-        roofs = min(4, rail // 2)  # the land behind the train starts at its roofs
-        self._draw_hills(frame, self._far, 0.6 * (rail - roofs), rail - roofs, 1)
-        self._draw_hills(frame, self._near, 0.5 * (rail - roofs), rail - roofs + 1, STEPS // 2)
+        engine, wagon = self.LARGE if height >= 13 and width >= 60 else self.SMALL
+        roofs = min(len(engine), rail // 2)  # the land behind the train starts there
+        free = rail - roofs
+        self._draw_hills(frame, self._far, 0.6 * free, free, 1, int(self._gone * 0.4))
+        self._draw_hills(
+            frame, self._near, 0.5 * free, free + 1, STEPS // 3, int(self._gone * 0.7), True
+        )
         x = np.arange(width)
         passed = x + int(self._gone)
         if height >= 8:
             for column in np.flatnonzero(passed % 34 == 0):  # telegraph poles
-                put(frame, rail - np.arange(1, 7), column, ord("|"), DIM_COLOR)
-                put(frame, rail - 6, column + np.arange(-1, 2), ord("+"), DIM_COLOR)
+                put(frame, rail - np.arange(1, roofs + 3), column, ord("|"), DIM_COLOR)
+                put(frame, rail - roofs - 2, column + np.arange(-2, 3), ord("-"), DIM_COLOR)
         put(frame, rail, x, np.where(passed % 6 == 0, ord("+"), ord("=")), DIM_COLOR)
-        self._draw_train(frame, rail, levels)
+        self._draw_train(frame, rail, levels, engine, wagon)
         return frame
 
     @staticmethod
@@ -728,52 +761,105 @@ class Train:
         rng = np.random.default_rng(3)  # the same stars every time
         stars = max(1, width * height // 60)
         put(frame, rng.integers(0, max(1, height * 2 // 3), stars),
-            rng.integers(0, width, stars), ord("."), DIM_COLOR)
+            rng.integers(0, width, stars), np.where(np.arange(stars) % 6, ord("."), ord("+")),
+            DIM_COLOR)
+        size = min(height * 0.16, width * 0.05)
+        y = np.arange(height)[:, None] - size - 0.5
+        x = (np.arange(width) - width * 0.14) / 2.1
+        moon = np.hypot(x, y) < size
+        shadow = np.hypot(x - size * 0.7, y + size * 0.25) < size  # makes it a crescent
+        frame.chars[moon] = SPACE
+        frame.chars[moon & ~shadow] = ord("#")
+        frame.colors[moon & ~shadow] = HIGHLIGHT
 
-    def _draw_hills(self, frame: Frame, hills, tall: float, ground: int, color: int) -> None:
+    def _draw_hills(
+        self, frame: Frame, hills, tall: float, ground: int, color: int, passed: int, trees=False
+    ) -> None:
         height, width = frame.chars.shape
         smooth = np.convolve(np.pad(hills, 3, mode="edge"), np.ones(7) / 7, mode="valid")
         top = ground - 1 - smooth * tall
         row = np.floor(top).astype(int)
-        y = np.arange(height)[:, None]
-        frame.chars[y > row] = SPACE  # a hill hides what is behind it
+        x, y = np.arange(width), np.arange(height)[:, None]
+        behind = y > row
+        frame.chars[behind] = SPACE  # a hill hides what is behind it
+        # Grass, thinner further down. It belongs to the land, so it moves along.
+        at = x + passed
+        grass = behind & ((at * 7 + y * 11) % (9 + 4 * np.clip(y - row, 0, 5)) == 0)
+        grass &= y < ground + (2 if trees else 0)
+        frame.chars[grass] = ord(",") if trees else ord(".")
+        frame.colors[grass] = color if trees else DIM_COLOR
         marks = np.frombuffer(b"'~-_", np.uint8)[((top - row) * 4).astype(int)]
-        shade = color + np.clip(smooth, 0, 1) * (STEPS // 2 - 1)
-        put(frame, row, np.arange(width), marks, shade)
+        shade = color + np.clip(smooth * 1.3, 0, 1) * (STEPS // 2)
+        put(frame, row, x, marks, shade)
+        if trees and height >= 10:
+            tree = np.flatnonzero((at % 23 == 0) | (at % 37 == 5))
+            put(frame, row[tree] - 1, tree, ord("^"), color)
+            put(frame, row[tree], tree + np.arange(-1, 2)[:, None],
+                np.frombuffer(b"/|\\", np.uint8)[:, None], color)
 
-    def _draw_train(self, frame: Frame, rail: int, levels: np.ndarray) -> None:
-        width = frame.chars.shape[1]
-        engine, wagon = len(self.ENGINE[0]), len(self.WAGON[0])
-        wagons = max(1, int((width * 0.75 - engine) // wagon))
-        front = (width + wagons * wagon + engine) // 2  # just behind the engine's nose
-        chimney = front - 3.5
-        if self._puffs:
-            age, big = np.array(self._puffs)[:, :, None].transpose(1, 0, 2)
-            old = age / self.SMOKE
-            size = (0.5 + 2.2 * old) * big  # in rows
-            around = np.linspace(0, 2 * np.pi, 10, False)
-            row = rail - 5.5 - 0.28 * rail * old**0.7 + np.sin(around) * size * 0.45
-            column = chimney - self._speed * 0.8 * age + np.cos(around) * size * 1.6
-            mark = np.frombuffer(b"Oo:.", np.uint8)[(old * 4).astype(int)]
-            put(frame, row, column, mark, np.where(old > 0.5, DIM_COLOR, STEPS // 2))
+    def _draw_smoke(self, frame: Frame, row: float, column: float) -> None:
+        """Soft clouds, which grow and thin out while the train leaves them."""
+        if not self._puffs:
+            return
+        height, width = frame.chars.shape
+        age, big = np.array(self._puffs).T[:, :, None]
+        old = age / self.SMOKE
+        size = (0.6 + 1.5 * old) * big
+        y = np.arange(height) - row + 0.3 * height * old**0.7
+        x = (np.arange(width) - column + self._speed * 0.8 * age) / 2.1
+        tall = np.exp(-((y / size) ** 2)) * (1 - old) ** 1.3
+        cloud = tall.T @ np.exp(-((x / (size * 1.5)) ** 2))  # all puffs together
+        looks = np.frombuffer(b" .:+oO@", np.uint8)
+        light = np.clip(cloud * 1.1, 0, 0.999)
+        seen = light > 0.15
+        frame.chars[seen] = looks[(light * len(looks)).astype(int)][seen]
+        frame.colors[seen] = np.where(light < 0.5, DIM_COLOR, HIGHLIGHT)[seen]
 
-        wheel = b"|/-\\"[int(self._gone / 2) % 4]
-        cars = [(self.WAGON, front - engine - (n + 1) * wagon) for n in range(wagons)]
-        for shape, left in [*cars, (self.ENGINE, front - engine)]:
-            for up, line in enumerate(reversed(shape)):
-                chars = np.frombuffer(line.encode(), np.uint8).copy()
-                if up == 0:
-                    chars[chars == ord("o")] = wheel
-                first = len(line) - len(line.lstrip())
-                body = np.arange(len(line)) >= first  # hides the hills behind it
-                body &= np.arange(len(line)) < len(line.rstrip())
-                put(frame, rail - 1 - up, left + np.flatnonzero(body), chars[body], STEPS)
+    def _draw_train(self, frame: Frame, rail: int, levels: np.ndarray, engine, wagon) -> None:
+        height, width = frame.chars.shape
+        large = engine is self.LARGE[0]
+        long, step = max(map(len, engine)), len(wagon[0])
+        wagons = max(1, int((width * 0.78 - long) // step))
+        front = (width + wagons * step + long) // 2
+        left = front - long
+        roof = rail - len(engine)
+        self._draw_smoke(frame, roof - 0.8, left + engine[0].rindex("_") - (1 if large else 0))
+
+        # The headlight, on whatever lies ahead.
+        reach = np.arange(1, min(22, max(2, width - front)))
+        lamp = rail - 3 if large else rail - 2
+        for up in (-1, 0, 1):
+            beam = reach[(reach > 5 * abs(up)) & ((reach + up) % 2 == 0)]
+            beam = beam[front + beam < width]
+            open_air = frame.chars[lamp + up, front + beam] == SPACE if 0 <= lamp + up < height else []
+            put(frame, lamp + up, (front + beam)[open_air], ord("-" if up == 0 else "."),
+                STEPS // 2 if up == 0 else DIM_COLOR)
+
+        # All cars side by side, one row at a time. NUL is where one can look through.
+        wheel = "|/-\\"[int(self._gone / 2) % 4]
+        start = left - wagons * step
+        for number, (car, last) in enumerate(zip(wagon, engine)):
+            line = "".join(
+                part[: len(part) - len(part.lstrip())].replace(" ", "\0")
+                + part.strip()
+                + part[len(part.rstrip()) :].replace(" ", "\0")
+                for part in [car] * wagons + [last]
+            )
+            low = number == len(engine) - 1
+            chars = np.frombuffer((line.replace("o", wheel) if low else line).encode(), np.uint8)
+            solid = np.flatnonzero(chars)
+            # Roofs catch the moonlight; the wheels are in the dark.
+            color = STEPS // 3 if low else STEPS if number < 2 else STEPS * 3 // 4
+            put(frame, roof + number, start + solid, chars[solid], color)
+            if "w" in line:
+                panes = roof + number, start + np.flatnonzero(chars == ord("w"))[::-1]
         # Every window is a pitch: bass at the engine, treble at the end.
-        number = np.arange(wagons * 4)
-        level = levels[number * 32 // len(number)]
-        column = front - engine - 4 - number // 4 * wagon - number % 4 * 2
+        row, columns = panes
+        pane = np.arange(len(columns)) // (2 if large else 1)
+        level = levels[pane * 32 // (pane[-1] + 1)]
         mark = np.select([level > 0.65, level > 0.35], [ord("#"), ord("o")], ord("."))
-        put(frame, rail - 3, column, mark, np.where(level > 0.35, HIGHLIGHT, DIM_COLOR))
+        color = np.where(level > 0.65, HIGHLIGHT, np.where(level > 0.35, STEPS // 2 + 1, DIM_COLOR))
+        put(frame, row, columns, mark, color)
 
 
 class City:

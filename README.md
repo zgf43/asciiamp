@@ -189,7 +189,7 @@ Only download music you are allowed to save; YouTube's terms restrict it.
   song; until then it follows the drums alone.
 - **Train**: a ride through the night. The song draws the hills: the bass those
   close by, the treble those far away. Every window is a pitch, and the engine
-  puffs on the beat.
+  puffs on the beat. A larger picture gets a larger train.
 - **City**: a skyline at night. Every building is a pitch: the louder, the taller
   and the more windows are lit. Cars drive by on the beat.
 - **Vinyl**: a record with the music in its grooves, bass near the label. The arm

@@ -232,6 +232,15 @@ def test_the_train_passes_hills_as_high_as_the_music():
     assert ride._speed == 0 and ride._near.max() > 0.3  # it stands among them
 
 
+@pytest.mark.parametrize("size, wheels", [((110, 20), 5), ((76, 9), 3)])
+def test_the_whole_train_is_there_in_every_size(size, wheels):
+    frame = of("train").draw(np.zeros(4096, np.float32), 44100, *size, DT)
+    lines = [row.tobytes().decode() for row in frame.chars]
+    engine = lines[-2].partition(">")[0]  # the headlight shines beyond
+    assert engine[-27 if wheels == 5 else -15 :].count("(|)") == wheels
+    assert sum("____" in line for line in lines[-8:-2]) >= 2
+
+
 def test_the_train_puffs_on_the_beat_and_does_not_flicker():
     show, quiet = on_beats("train", {5}), np.zeros(4096, np.float32)
     smoke = []
