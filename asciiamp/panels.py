@@ -17,6 +17,7 @@ from textual.strip import Strip
 from textual.widget import Widget
 
 from .art import bar_head, clock, fit
+from .com import window_minimized
 from .engine import AudioEngine
 from .library import Track, search_key
 from .lyrics import Lyrics, LyricsFinder
@@ -149,7 +150,7 @@ class VisualizerView(Widget):
         now = time.perf_counter()
         dt, self._last = min(0.1, now - self._last), now
         width, height = self.size
-        if not self.display or width < 1 or height < 1:
+        if not self.display or width < 1 or height < 1 or window_minimized():
             return
         drawn_for = (width, height, self.visualizer.mode)
         if self.engine.playing or drawn_for != self._drawn_for:

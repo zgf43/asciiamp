@@ -325,6 +325,20 @@ async def test_visualizer_sleeps_when_paused_and_wakes_up(app, player, monkeypat
         assert drawn
 
 
+async def test_nothing_is_drawn_while_the_window_is_minimized(app, player, monkeypatch):
+    async with app.run_test(size=(80, 30)) as pilot:
+        view = app.query_one(VisualizerView)
+        monkeypatch.setattr("asciiamp.panels.window_minimized", lambda: True)
+        await pilot.pause()
+        before = view._frame
+        player.engine.pull(8192)
+        view.advance()
+        assert view._frame is before and player.engine.playing
+        monkeypatch.setattr("asciiamp.panels.window_minimized", lambda: False)
+        view.advance()
+        assert view._frame is not before
+
+
 async def test_visualizer_takes_on_new_colors_while_asleep(app, player):
     async with app.run_test(size=(80, 30)) as pilot:
         view = app.query_one(VisualizerView)

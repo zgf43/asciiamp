@@ -635,12 +635,14 @@ class Fireworks:
 def put(frame: Frame, row, column, char, color) -> None:
     """Draw points wherever they fall; those outside the picture are left out."""
     height, width = frame.chars.shape
-    row, column, char, color = np.broadcast_arrays(
-        np.round(row).astype(int), np.round(column).astype(int), char, color
-    )
+    row, column = np.rint(row).astype(int), np.rint(column).astype(int)
     seen = (row >= 0) & (row < height) & (column >= 0) & (column < width)
-    frame.chars[row[seen], column[seen]] = char[seen]
-    frame.colors[row[seen], column[seen]] = color[seen]
+    if not (seen.size and seen.all()):  # rarely, so that it is worth asking
+        row, column, char, color = (
+            np.broadcast_to(values, seen.shape)[seen] for values in (row, column, char, color)
+        )
+    frame.chars[row, column] = char
+    frame.colors[row, column] = color
 
 
 class Train:

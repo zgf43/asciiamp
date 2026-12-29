@@ -49,6 +49,16 @@ def take_string(pointer, slot: int, types: tuple = (), *args) -> str | None:
     return value
 
 
+def window_minimized() -> bool:
+    """Whether the window that shows this program is minimized."""
+    user, kernel = ctypes.windll.user32, ctypes.windll.kernel32
+    kernel.GetConsoleWindow.restype = user.GetAncestor.restype = ctypes.c_void_p
+    user.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    user.IsIconic.argtypes = [ctypes.c_void_p]
+    # Windows Terminal owns an invisible console window; 3 is GA_ROOTOWNER.
+    return bool(user.IsIconic(user.GetAncestor(kernel.GetConsoleWindow(), 3)))
+
+
 def clipboard_text() -> str:
     """The text on the Windows clipboard, or an empty string."""
     user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")

@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 
-from asciiamp import lyrics  # noqa: E402
+from asciiamp import lyrics, panels  # noqa: E402
 from asciiamp.engine import AudioEngine  # noqa: E402
 
 
@@ -51,6 +51,7 @@ def own_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path_factory.mktemp("appdata")))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("localappdata")))
     monkeypatch.setattr(lyrics, "ask", offline)
+    monkeypatch.setattr(panels, "window_minimized", lambda: False)  # that of the tests
 
 
 def offline(question):
