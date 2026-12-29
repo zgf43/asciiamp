@@ -174,7 +174,7 @@ def test_stars_fly_faster_with_bass():
     assert travelled(np.zeros(4096, np.float32)) == 0
 
 
-@pytest.mark.parametrize("mode", ["donut", "galaxy", "helix", "horizon", "sea", "vinyl", "jellyfish"])
+@pytest.mark.parametrize("mode", ["donut", "galaxy", "helix", "horizon", "train", "vinyl", "jellyfish"])
 def test_the_music_moves_it_and_silence_does_not(mode):
     def changes(samples):
         visualizer, seen = of(mode), []
@@ -220,17 +220,28 @@ def on_beats(mode, beats):
     return show
 
 
-def test_the_sea_rises_with_the_music_but_never_flickers():
-    def heights(samples):
-        sea = of("sea")
-        for _ in range(60):
-            sea.draw(samples, 44100, 80, 20, DT)
-        return sea._modes["sea"]._swell.max()
+def test_the_train_passes_hills_as_high_as_the_music():
+    train = of("train")
+    ride = train._modes["train"]
+    for _ in range(150):
+        train.draw(kick(), 44100, 60, 20, DT)
+    loud = ride._near[-5:].mean()
+    assert loud > 0.3 and ride._far[-5:].mean() < loud
+    for _ in range(150):
+        train.draw(np.zeros(4096, np.float32), 44100, 60, 20, DT)
+    assert ride._speed == 0 and ride._near.max() > 0.3  # it stands among them
 
-    assert heights(kick()) > 0.3 > heights(np.zeros(4096, np.float32)) == 0
-    sea, quiet, before = of("sea"), np.zeros(4096, np.float32), None
+
+def test_the_train_puffs_on_the_beat_and_does_not_flicker():
+    show, quiet = on_beats("train", {5}), np.zeros(4096, np.float32)
+    smoke = []
+    for _ in range(100):
+        show.draw(quiet, 44100, 80, 20, DT)
+        smoke.append(len(show._modes["train"]._puffs))
+    assert not any(smoke[:5]) and smoke[5] == 1 and smoke[-1] == 0
+    train, before = of("train"), None
     for turn in range(90):  # a hard beat, twice a second
-        frame = sea.draw(kick() if turn % 15 < 4 else quiet, 44100, 80, 20, DT)
+        frame = train.draw(kick() if turn % 15 < 4 else quiet, 44100, 80, 20, DT)
         if before is not None:
             assert (frame.chars != before).mean() < 0.15
         before = frame.chars

@@ -15,7 +15,7 @@ from .rhythm import Hit, Rhythm
 
 MODES = (
     "bars", "waveform", "mirror", "stars", "donut", "horizon", "galaxy", "helix",
-    "fireworks", "sea", "city", "vinyl", "jellyfish",
+    "fireworks", "train", "city", "vinyl", "jellyfish",
 )
 BAR_MODES = ("bars", "mirror")  # these can be drawn in other bar styles
 
@@ -643,67 +643,137 @@ def put(frame: Frame, row, column, char, color) -> None:
     frame.colors[row[seen], column[seen]] = color[seen]
 
 
-class Sea:
-    """Waves under the moon. Calm on purpose: nothing flashes or jumps."""
+class Train:
+    """A night train. The song draws the hills it passes, and lights its windows."""
+
+    ENGINE = (
+        r"  ____      _  ",
+        r" |[] |_____|_| ",
+        r" |___|________)",
+        r"-(o)--(o)-(o)=>",
+    )
+    WAGON = (
+        r" __________ ",
+        r" |        | ",
+        r" |________| ",
+        r"-(o)----(o)-",
+    )
+    SMOKE = 2.4  # seconds until a puff is gone
 
     def __init__(self) -> None:
         self.spectrum = Spectrum()
-        self._swell = np.zeros(32)  # the levels, but slower
-        self._drift = 0.0
+        self._rhythm = Rhythm()
+        self._speed = 0.0  # columns per second
+        self._gone = 0.0  # columns travelled
+        self._bass = self._treble = 0.0  # smooth, for the hills
+        self._far = self._near = np.zeros(0)  # height of the hills in every column
+        self._puffs: list[list[float]] = []  # age, and how big
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         self.spectrum.update(samples, rate, 32, dt)
-        self._swell += (self.spectrum.levels - self._swell) * (1 - np.exp(-dt / 0.3))
-        if not self.spectrum.levels.any():
-            self._swell[self._swell < 0.01] = 0
-        self._drift += dt * 1.6 * float(self._swell.mean())
+        levels = self.spectrum.levels
+        playing, loud = bool(levels.any()), float(levels.mean())
+        self._speed += (playing * (8 + 10 * loud) - self._speed) * (1 - np.exp(-dt / 0.4))
+        if not playing and self._speed < 0.1:
+            self._speed = 0.0
+        ease = 1 - np.exp(-dt / 0.35)
+        self._bass += (float(levels[:8].mean()) - self._bass) * ease
+        self._treble += (float(levels[12:].mean()) - self._treble) * ease
+        if len(self._far) != width:
+            land = self._land(np.arange(-width, 0) + 1, 0.0)  # before the song
+            self._far = self._near = land
+        before, self._gone = self._gone, self._gone + self._speed * dt
+        # What is near passes faster than what is far away.
+        self._far = self._pass(self._far, before * 0.4, self._gone * 0.4, self._treble)
+        self._near = self._pass(self._near, before * 0.7, self._gone * 0.7, self._bass)
+
+        for puff in self._puffs:
+            puff[0] += dt
+        self._puffs = [puff for puff in self._puffs if puff[0] < self.SMOKE]
+        for hit in self._rhythm.update(samples, rate, dt):
+            if hit.kind == "beat":
+                self._puffs.append([0.0, 0.5 + 0.5 * hit.strength])
 
         frame = blank(width, height)
-        horizon = int(height * 0.4)
-        self._draw_sky(frame, horizon)
+        rail = height - 1
+        self._draw_sky(frame)
+        roofs = min(4, rail // 2)  # the land behind the train starts at its roofs
+        self._draw_hills(frame, self._far, 0.6 * (rail - roofs), rail - roofs, 1)
+        self._draw_hills(frame, self._near, 0.5 * (rail - roofs), rail - roofs + 1, STEPS // 2)
         x = np.arange(width)
-        y = np.arange(height)[:, None]
-        count = max(1, min(6, (height - horizon) // 2))
-        for number in range(count):  # from the horizon to the shore
-            near = (number + 1) / count
-            # Treble far away, bass in front.
-            band = int((1 - near) * 24)
-            level = float(self._swell[band : band + 8].mean())
-            length = 9 + 22 * near  # columns per radian, wider in front
-            way = self._drift * (1 + near) + number * 2.1
-            shape = 0.7 * np.sin(x / length + way) + 0.3 * np.sin(x / length * 2.3 - way * 0.7)
-            tall = (0.25 + 1.6 * level) * near * height * 0.12
-            top = horizon + (height - horizon) * (number + 0.6) / count - shape * tall
-            row = np.floor(top).astype(int)
-            frame.chars[y > row] = SPACE  # a wave hides what is behind it
-            marks = np.frombuffer(b"'~-_", np.uint8)[((top - row) * 4).astype(int)]
-            color = 1 + np.clip(level * (0.6 + 0.4 * shape), 0, 1) * (STEPS - 1)
-            put(frame, row, x, marks, color)
-            if number == count // 2 and height >= 10 and width >= 30:
-                self._draw_boat(frame, top, width // 3)
+        passed = x + int(self._gone)
+        if height >= 8:
+            for column in np.flatnonzero(passed % 34 == 0):  # telegraph poles
+                put(frame, rail - np.arange(1, 7), column, ord("|"), DIM_COLOR)
+                put(frame, rail - 6, column + np.arange(-1, 2), ord("+"), DIM_COLOR)
+        put(frame, rail, x, np.where(passed % 6 == 0, ord("+"), ord("=")), DIM_COLOR)
+        self._draw_train(frame, rail, levels)
         return frame
 
-    def _draw_sky(self, frame: Frame, horizon: int) -> None:
-        width = frame.chars.shape[1]
-        rng = np.random.default_rng(3)  # the same stars every time
-        stars = max(1, width * horizon // 45)
-        put(frame, rng.integers(0, max(1, horizon), stars), rng.integers(0, width, stars),
-            ord("."), DIM_COLOR)
-        size = horizon * 0.42
-        y = np.arange(horizon)[:, None] - (horizon - 1) / 2
-        x = (np.arange(width) - width * 0.74) / 2.1
-        moon = np.hypot(x, y) < size
-        shadow = np.hypot(x + size * 0.7, y + size * 0.2) < size  # makes it a crescent
-        frame.chars[:horizon][moon] = SPACE
-        frame.chars[:horizon][moon & ~shadow] = ord("#")
-        frame.colors[:horizon][moon & ~shadow] = HIGHLIGHT
+    @staticmethod
+    def _pass(hills: np.ndarray, before: float, now: float, level: float) -> np.ndarray:
+        """Move on; what comes into view on the right is as high as the music."""
+        new = np.arange(int(before), int(now)) + 1
+        if not len(new):
+            return hills
+        return np.concatenate([hills, Train._land(new, level)])[-len(hills) :]
 
-    def _draw_boat(self, frame: Frame, top: np.ndarray, left: int) -> None:
-        water = round(float(top[left : left + 9].mean()))
-        for up, line in enumerate((r"\_______/", r"    |___\ ", r"    |  \ ", r"    |\ ")):
-            shape = np.frombuffer(line.rstrip().encode(), np.uint8)
-            solid = np.flatnonzero(shape != SPACE)
-            put(frame, water - 1 - up, left + solid, shape[solid], HIGHLIGHT)
+    @staticmethod
+    def _land(at: np.ndarray, level: float) -> np.ndarray:
+        """It rolls a little by itself, so that a quiet part is not flat."""
+        return 0.12 + 0.07 * np.sin(at / 5.0) + 0.05 * np.sin(at / 2.3) + 0.8 * level
+
+    def _draw_sky(self, frame: Frame) -> None:
+        height, width = frame.chars.shape
+        rng = np.random.default_rng(3)  # the same stars every time
+        stars = max(1, width * height // 60)
+        put(frame, rng.integers(0, max(1, height * 2 // 3), stars),
+            rng.integers(0, width, stars), ord("."), DIM_COLOR)
+
+    def _draw_hills(self, frame: Frame, hills, tall: float, ground: int, color: int) -> None:
+        height, width = frame.chars.shape
+        smooth = np.convolve(np.pad(hills, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+        top = ground - 1 - smooth * tall
+        row = np.floor(top).astype(int)
+        y = np.arange(height)[:, None]
+        frame.chars[y > row] = SPACE  # a hill hides what is behind it
+        marks = np.frombuffer(b"'~-_", np.uint8)[((top - row) * 4).astype(int)]
+        shade = color + np.clip(smooth, 0, 1) * (STEPS // 2 - 1)
+        put(frame, row, np.arange(width), marks, shade)
+
+    def _draw_train(self, frame: Frame, rail: int, levels: np.ndarray) -> None:
+        width = frame.chars.shape[1]
+        engine, wagon = len(self.ENGINE[0]), len(self.WAGON[0])
+        wagons = max(1, int((width * 0.75 - engine) // wagon))
+        front = (width + wagons * wagon + engine) // 2  # just behind the engine's nose
+        chimney = front - 3.5
+        if self._puffs:
+            age, big = np.array(self._puffs)[:, :, None].transpose(1, 0, 2)
+            old = age / self.SMOKE
+            size = (0.5 + 2.2 * old) * big  # in rows
+            around = np.linspace(0, 2 * np.pi, 10, False)
+            row = rail - 5.5 - 0.28 * rail * old**0.7 + np.sin(around) * size * 0.45
+            column = chimney - self._speed * 0.8 * age + np.cos(around) * size * 1.6
+            mark = np.frombuffer(b"Oo:.", np.uint8)[(old * 4).astype(int)]
+            put(frame, row, column, mark, np.where(old > 0.5, DIM_COLOR, STEPS // 2))
+
+        wheel = b"|/-\\"[int(self._gone / 2) % 4]
+        cars = [(self.WAGON, front - engine - (n + 1) * wagon) for n in range(wagons)]
+        for shape, left in [*cars, (self.ENGINE, front - engine)]:
+            for up, line in enumerate(reversed(shape)):
+                chars = np.frombuffer(line.encode(), np.uint8).copy()
+                if up == 0:
+                    chars[chars == ord("o")] = wheel
+                first = len(line) - len(line.lstrip())
+                body = np.arange(len(line)) >= first  # hides the hills behind it
+                body &= np.arange(len(line)) < len(line.rstrip())
+                put(frame, rail - 1 - up, left + np.flatnonzero(body), chars[body], STEPS)
+        # Every window is a pitch: bass at the engine, treble at the end.
+        number = np.arange(wagons * 4)
+        level = levels[number * 32 // len(number)]
+        column = front - engine - 4 - number // 4 * wagon - number % 4 * 2
+        mark = np.select([level > 0.65, level > 0.35], [ord("#"), ord("o")], ord("."))
+        put(frame, rail - 3, column, mark, np.where(level > 0.35, HIGHLIGHT, DIM_COLOR))
 
 
 class City:
@@ -929,7 +999,7 @@ class Visualizer:
         self.mode = MODES[0]
         kinds = (
             Bars, Waveform, Mirror, Stars, Donut, Horizon, Galaxy, Helix, Fireworks,
-            Sea, City, Vinyl, Jellyfish,
+            Train, City, Vinyl, Jellyfish,
         )
         self._modes = {mode: kind() for mode, kind in zip(MODES, kinds, strict=True)}
 
