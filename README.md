@@ -28,16 +28,43 @@ double-click it. It is a single file for Windows 10/11 that needs no Python, so
 you can copy it anywhere. The first time it asks for your music folder; after
 that it opens the same folder again. Press `o` to choose another one.
 
-> **Windows may warn you about this app.** `asciiamp.exe` is not signed: it has no
-> paid certificate that tells Windows who made it. Windows or your antivirus may
-> therefore call it unrecognized, or even possible malware. If you downloaded it
-> from this page and see "Windows protected your PC", choose **More info**, then
-> **Run anyway**. If you would rather not, read the code and build the app
-> yourself, or run it with Python; both are described below.
+## Is it safe? Windows warned me
 
-To build it yourself, set up Python as described below, then run
-`pip install -r requirements-dev.txt` in that environment and `.\build.cmd`,
-which writes `dist\asciiamp.exe`.
+asciiamp is not a virus. Windows may still warn you, or your antivirus may even
+call it possible malware, because `asciiamp.exe` is **not signed**: it has no paid
+certificate that tells Windows who made it. Small free programs often get such
+warnings. You do not have to take my word for it:
+
+- **Read the code.** All of it is on this page.
+- **Check your download.** Every [release](../../releases) lists the SHA-256
+  checksum of its file. Compare it with what this prints:
+  `Get-FileHash .\asciiamp.exe`
+- **Scan it** with your own antivirus, or upload it to
+  [VirusTotal](https://www.virustotal.com).
+- **Build it yourself**, as described below, and never use my file at all.
+
+It goes online only for the lyrics and downloads described below. It has no ads,
+no accounts and no tracking.
+
+If you see "Windows protected your PC" and are happy with the file, choose **More
+info**, then **Run anyway**.
+
+## Build the app yourself
+
+You need Windows 10/11, [Git](https://git-scm.com) and
+[Python](https://www.python.org) 3.12 or newer. In PowerShell, in a folder with a
+short path, run:
+
+```powershell
+git clone https://github.com/zgf43/asciiamp
+cd asciiamp
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\build.cmd
+```
+
+Your own app is then `dist\asciiamp.exe`. Its checksum differs from the one of the
+release, because every build comes out slightly different.
 
 ## Run it with Python instead
 
