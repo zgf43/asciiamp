@@ -7,6 +7,8 @@ follows the sound you are hearing.
 
 **[Download for Windows](../../releases/latest)**
 
+On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android)
+
 > [!IMPORTANT]
 > **To download songs in the app, install ffmpeg first.** The app gets yt-dlp by
 > itself, but yt-dlp cannot make the song files without ffmpeg. YouTube also needs
