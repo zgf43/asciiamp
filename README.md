@@ -17,8 +17,12 @@ double-click it. It is a single file for Windows 10/11 that needs no Python, so
 you can copy it anywhere. The first time it asks for your music folder; after
 that it opens the same folder again. Press `o` to choose another one.
 
+Listening in Spotify, YouTube Music or another app? `asciiamp-visualizer.exe`, from
+the same page, is [the visualizer on its own](#the-visualizer-for-other-apps).
+
 Playing music needs nothing else. To **download songs** in the app, you must
-[install ffmpeg first](#downloading-songs).
+[install ffmpeg first](#downloading-songs), and you may need to restart your PC
+afterwards.
 
 ## Is it safe? Windows warned me
 
@@ -37,7 +41,8 @@ warnings. You do not have to take my word for it:
   Two did flag it: Bkav Pro and SecureAge. Both gave only a general label, no
   known virus, and I believe they are false alarms. The app is new, unsigned and
   packed into one file that unpacks itself when it starts, which some scanners
-  distrust. You can also scan it with your own antivirus.
+  distrust. That report is about `asciiamp.exe`, not about the visualizer for
+  other apps. You can also scan both with your own antivirus.
 - **Build it yourself**, as described below, and never use my file at all.
 
 It goes online only for the lyrics and downloads described below. It has no ads,
@@ -60,8 +65,9 @@ python -m venv .venv
 .\build.cmd
 ```
 
-Your own app is then `dist\asciiamp.exe`. Its checksum differs from the one of the
-release, because every build comes out slightly different.
+Your own apps are then `dist\asciiamp.exe` and `dist\asciiamp-visualizer.exe`.
+Their checksums differ from those of the release, because every build comes out
+slightly different.
 
 ## Run it with Python instead
 
@@ -196,7 +202,9 @@ such as USB sticks and network drives, the player refuses and keeps the file.
 > winget install DenoLand.Deno
 > ```
 >
-> Then close asciiamp and start it again from a new window, so that it finds them.
+> Then close asciiamp and start it again. If it still says that ffmpeg is needed,
+> restart your PC: Windows may not show newly installed programs to other apps
+> until then.
 
 Press `d`, type a song name or paste a link, and press `Enter` to search. Pick a
 result with `Up` / `Down` and press `Enter` again to download it. You can queue
@@ -243,6 +251,27 @@ and going left there goes back one.
 
 It ignores the volume setting and adjusts itself to quiet and loud songs.
 
+## The visualizer for other apps
+
+`asciiamp-visualizer.exe` is the visualizer on its own, in a window of its own. It
+follows whatever this computer plays: Spotify, YouTube Music in a browser, a game.
+Start the music, then start it. There is nothing to connect and no sign-in.
+
+| Key | Action |
+|---|---|
+| `v`, `Space` or `Right` / `Left` | next / previous visualizer |
+| `c` | customize; it keeps its own look, apart from the player |
+| `q` or `Esc` | quit |
+
+- It hears everything together, so other sounds, such as notifications, show too.
+- It listens to the sound output, never to the microphone. The sound is only used
+  for the picture: it is not saved or sent anywhere.
+- The song is shown if the app shares it with Windows.
+- With Bluetooth headphones the picture can be a little ahead of the sound.
+- Apps that take over the sound card completely ("exclusive mode") are not heard.
+
+With Python, start it with `python -m asciiamp.standalone`.
+
 ## Good to know
 
 - **Missing tags**: artist and title are taken from the filename
@@ -280,6 +309,8 @@ It ignores the volume setting and adjusts itself to quiet and loud songs.
 | `asciiamp/library.py` | finds files, reads tags, search text |
 | `asciiamp/visualizer.py` | FFT and the thirteen pictures; no interface code |
 | `asciiamp/rhythm.py` | hears drum hits, finds the tempo and knows when a beat is due |
+| `asciiamp/listener.py` | hears what the computer plays |
+| `asciiamp/standalone.py` | the visualizer for other apps |
 | `asciiamp/panels.py` | the parts of the main screen |
 | `asciiamp/windows.py` | the help, delete, download and customize windows |
 | `asciiamp/ui.py` | the app itself: puts those together and handles the keys |

@@ -21,7 +21,7 @@ from .downloads import Downloader
 from .engine import quiet_decoder
 from .folders import choose_folder, front_window
 from .library import Track, problem_with, read_tags
-from .look import Look
+from .look import ROWS, Look
 from .mediakeys import MediaKeys
 from .panels import LyricsView, NowPlaying, StatusLine, TrackList, VisualizerView
 from .player import Player
@@ -125,6 +125,8 @@ class AsciiAmp(App):
         Binding("q,Q", "quit"),
         Binding("ctrl+c", "quit", priority=True),
     ]
+
+    look_rows = ROWS  # what the customize window offers
 
     def __init__(
         self,

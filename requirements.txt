@@ -7,5 +7,6 @@ winrt-runtime>=4.2
 winrt-Windows.Foundation>=4!10.0
 winrt-Windows.Foundation.Collections>=4!10.0
 winrt-Windows.Media>=4!10.0
+winrt-Windows.Media.Control>=4!10.0
 winrt-Windows.Media.Playback>=4!10.0
 winrt-Windows.Storage.Streams>=4!10.0

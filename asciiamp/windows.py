@@ -16,7 +16,7 @@ from .art import clock, fit
 from .com import clipboard_text
 from .downloads import Downloader, Result, Search
 from .library import Track, clean
-from .look import COLORS, OPTIONS, ROWS, parse_color, readable
+from .look import COLORS, OPTIONS, parse_color, readable
 from .player import Player
 
 HELP = [
@@ -249,19 +249,19 @@ class LookList(Widget):
 
     @property
     def selected(self) -> str:
-        return ROWS[self.cursor]
+        return self.app.look_rows[self.cursor]
 
     @property
     def top(self) -> int:
         return max(0, self.cursor - max(1, self.size.height) + 1)
 
     def move(self, rows: int) -> None:
-        self.cursor = max(0, min(self.cursor + rows, len(ROWS) - 1))
+        self.cursor = max(0, min(self.cursor + rows, len(self.app.look_rows) - 1))
         self.refresh()
 
     def on_click(self, event: events.Click) -> None:
         spot = event.get_content_offset(self)
-        if spot is None or self.top + spot.y >= len(ROWS):
+        if spot is None or self.top + spot.y >= len(self.app.look_rows):
             return
         self.move(self.top + spot.y - self.cursor)
         if spot.x >= self.LABEL:
@@ -271,7 +271,7 @@ class LookList(Widget):
         look, width = self.app.look, self.size.width
         background, selected = look["background"], look["selected"]
         text = Text(no_wrap=True, overflow="crop", end="")
-        for name in ROWS[self.top : self.top + self.size.height]:
+        for name in self.app.look_rows[self.top : self.top + self.size.height]:
             here = name == self.selected
             behind = selected if here else background
             # These stay readable, so that a bad choice can always be undone.

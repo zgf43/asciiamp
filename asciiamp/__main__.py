@@ -82,10 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     return run(folder)
 
 
-def main_app() -> int:
+def main_app(start=None) -> int:
     """As main, but keeps the window open after a crash, so it can be read."""
     try:
-        code = main()
+        code = (start or main)()
     except Exception:
         traceback.print_exc()
         code = 1
