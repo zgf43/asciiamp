@@ -41,8 +41,8 @@ warnings. You do not have to take my word for it:
   Two did flag it: Bkav Pro and SecureAge. Both gave only a general label, no
   known virus, and I believe they are false alarms. The app is new, unsigned and
   packed into one file that unpacks itself when it starts, which some scanners
-  distrust. That report is about `asciiamp.exe`, not about the visualizer for
-  other apps. You can also scan both with your own antivirus.
+  distrust. That report is about `asciiamp.exe` 1.0.0; later files have not been
+  uploaded there by me. You can also scan them with your own antivirus.
 - **Build it yourself**, as described below, and never use my file at all.
 
 It goes online only for the lyrics and downloads described below. It has no ads,
@@ -106,7 +106,7 @@ some deliberately broken files, to `demo_music`:
 | `+` / `-` on the numpad | volume |
 | `s` | shuffle on / off |
 | `r` | repeat: off, all, one |
-| `v` | next visualizer; there are thirteen |
+| `v` | next visualizer; there are sixteen |
 | `l` | lyrics on / off |
 | `,` / `.` | show the lyrics half a second earlier / later |
 | `e` | even loudness on / off |
@@ -245,6 +245,12 @@ Only download music you are allowed to save; YouTube's terms restrict it.
   nods with the beat.
 - **Jellyfish**: they swim with the beat, glow when it is loud, and every tentacle
   waves to its own pitch.
+- **Sakura**: a cherry tree in bloom under the moon. Every beat shakes petals
+  loose, and they drift past a shrine gate and settle on the ground.
+- **Lanterns**: paper lanterns rise over a mountain lake. One leaves on every beat,
+  and each glows with its own pitch.
+- **Lofi**: a girl with headphones nods to the beat by her window, while the city
+  outside plays the pitches. The cat does not care.
 
 `v` goes through them in this order. The customize window (`c`) also has them,
 and going left there goes back one.
@@ -260,6 +266,7 @@ Start the music, then start it. There is nothing to connect and no sign-in.
 | Key | Action |
 |---|---|
 | `v`, `Space` or `Right` / `Left` | next / previous visualizer |
+| `,` / `.` | show the picture earlier / later, for sound that comes late |
 | `c` | customize; it keeps its own look, apart from the player |
 | `q` or `Esc` | quit |
 
@@ -267,7 +274,10 @@ Start the music, then start it. There is nothing to connect and no sign-in.
 - It listens to the sound output, never to the microphone. The sound is only used
   for the picture: it is not saved or sent anywhere.
 - The song is shown if the app shares it with Windows.
-- With Bluetooth headphones the picture can be a little ahead of the sound.
+- It learns the tempo within a few seconds, and then draws every beat slightly
+  ahead of time, so that you see it when you hear it.
+- Bluetooth headphones play the sound late. Press `.` until the picture fits; this
+  is remembered for each sound output.
 - Apps that take over the sound card completely ("exclusive mode") are not heard.
 
 With Python, start it with `python -m asciiamp.standalone`.
@@ -307,7 +317,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/process.py` | runs yt-dlp so that it can always be stopped |
 | `asciiamp/player.py` | playlist order, shuffle, repeat, skipping broken files |
 | `asciiamp/library.py` | finds files, reads tags, search text |
-| `asciiamp/visualizer.py` | FFT and the thirteen pictures; no interface code |
+| `asciiamp/visualizer.py` | FFT and the sixteen pictures; no interface code |
 | `asciiamp/rhythm.py` | hears drum hits, finds the tempo and knows when a beat is due |
 | `asciiamp/listener.py` | hears what the computer plays |
 | `asciiamp/standalone.py` | the visualizer for other apps |

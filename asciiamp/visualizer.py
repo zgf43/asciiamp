@@ -7,6 +7,7 @@ frame rate.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import NamedTuple
 
 import numpy as np
@@ -15,7 +16,7 @@ from .rhythm import Hit, Rhythm
 
 MODES = (
     "bars", "waveform", "mirror", "stars", "donut", "horizon", "galaxy", "helix",
-    "fireworks", "train", "city", "vinyl", "jellyfish",
+    "fireworks", "train", "city", "vinyl", "jellyfish", "sakura", "lanterns", "lofi",
 )
 BAR_MODES = ("bars", "mirror")  # these can be drawn in other bar styles
 
@@ -74,6 +75,7 @@ class Spectrum:
     """Loudness of log-spaced frequency bands, 0..1, with a smooth falloff."""
 
     def __init__(self) -> None:
+        self.live = False  # whether the newest sound is all there is
         self._table_key: tuple | None = None
         self.levels = np.zeros(0)
         self.peaks = np.zeros(0)
@@ -91,6 +93,11 @@ class Spectrum:
         self.edges = np.geomspace(LOW_HZ, min(HIGH_HZ, rate * 0.475), count + 1)
         self.centers = np.sqrt(self.edges[:-1] * self.edges[1:])
         self._window = np.hanning(size)
+        if self.live:  # look at the end of the sound instead of its middle
+            rise = size * 5 // 6
+            self._window = np.concatenate(
+                [np.hanning(2 * rise)[:rise], np.hanning(2 * (size - rise))[size - rise :]]
+            )
         self._scale = 2 / self._window.sum()  # a full-scale sine reads 0 dB
         self._freqs = np.fft.rfftfreq(size, 1 / rate)
         bins = np.searchsorted(self._freqs, self.edges)
@@ -1082,14 +1089,395 @@ class Jellyfish:
         frame.colors[spot] = HIGHLIGHT
 
 
-class Visualizer:
+@lru_cache(maxsize=512)
+def _points(lines: tuple[str, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Row, column and character of everything in a small picture but its spaces."""
+    dots = [(y, x, SPACE if c == "`" else ord(c))
+            for y, line in enumerate(lines) for x, c in enumerate(line) if c != " "]  # fmt: skip
+    return tuple(np.array(dots, int).reshape(-1, 3).T)
+
+
+def stamp(frame: Frame, top: int, left: int, lines: tuple[str, ...], color) -> None:
+    """Draw a small picture. Spaces let through what is behind; "`" is an empty spot."""
+    row, column, char = _points(lines)
+    put(frame, top + row, left + column, char, color)
+
+
+class Scene:
+    """What the quiet pictures share: pitches, beats, and a pace set by the music."""
+
+    BANDS = 24
+
     def __init__(self) -> None:
+        self.spectrum = Spectrum()
+        self._rhythm = Rhythm()
+        self._size: tuple[int, int] | None = None
+        self._pace = 0.0  # 0 in silence, about 1 in loud music
+        self._pulse = 0.0  # 1 on the beat, then fading
+        self._time = 0.0  # goes on only while there is music
+        self._glow = np.zeros(self.BANDS)  # the pitches, but slower: calm for the eyes
+
+    def _listen(self, samples, rate: int, dt: float) -> list[Hit]:
+        """Follow the music. Returns the beats."""
+        self.spectrum.update(samples, rate, self.BANDS, dt)
+        loud = min(1.0, 2.2 * float(self.spectrum.levels.mean()))
+        self._pace += (loud - self._pace) * (1 - np.exp(-dt / 0.5))
+        self._time += dt * self._pace
+        self._glow += (self.spectrum.levels - self._glow) * (1 - np.exp(-dt / 0.35))
+        self._pulse *= np.exp(-dt / 0.25)
+        beats = [hit for hit in self._rhythm.update(samples, rate, dt) if hit.kind == "beat"]
+        if beats:
+            self._pulse = 1.0
+        return beats
+
+
+class Sakura(Scene):
+    """A cherry tree in bloom at night. Every beat shakes some petals loose."""
+
+    PETALS = 220
+    GATE = (
+        ".___________________.",
+        "'==================='",
+        "    ||`````|`````||  ",
+        "  ==++=====+=====++==",
+        "    ||           ||  ",
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._rng = np.random.default_rng(4)
+        self._petals = np.full((3, self.PETALS), -9.0)  # row, column, flutter
+        self._next = 0
+
+    def _prepare(self, width: int, height: int) -> None:
+        if self._size == (width, height):
+            return
+        self._size = (width, height)
+        self._petals[:] = -9
+        rng = np.random.default_rng(11)
+        x, y = np.arange(width), np.arange(height)[:, None]
+        self._ground = np.round(
+            height - 1.5 - height * 0.09 * (1 + np.sin(x / max(1, width) * 5.5 + 3.6))
+        ).astype(int)
+        size = max(1.0, min(height * 0.3, width / 9))
+        root = 0.70 * width
+        top, middle = 0.36 * height, root - 0.6 * size
+        blobs = ((0, 0, 1), (-1.0, 0.25, 0.65), (1.0, 0.2, 0.7), (-0.4, -0.45, 0.65),
+                 (0.5, -0.45, 0.7), (-1.65, 0.6, 0.42), (1.6, 0.6, 0.45))  # fmt: skip
+        clouds = np.array([
+            np.hypot((x - middle) / 2.1 - bx * size, (y - top) * 1.15 - by * size) / (share * size)
+            for bx, by, share in blobs
+        ])  # fmt: skip
+        far, cloud = clouds.min(axis=0), clouds.argmin(axis=0)
+        _, deep, share = np.array(blobs)[cloud].transpose(2, 0, 1)
+        # Every cloud of blossoms is lit by the moon from above, on the left.
+        lower = ((y - top) * 1.15 - deep * size) / (share * size)
+        self._shade = 0.34 * np.clip(lower + 0.25 * (x - middle) / (4 * size), -1, 1)
+        self._bloom = far + rng.uniform(-0.16, 0.16, far.shape) < 1
+        self._grain = rng.random(far.shape)
+        # Low sounds light up the lower branches, high ones the top.
+        up = np.clip((top + size - y) / (2.1 * size), 0, 0.999)
+        self._band = np.broadcast_to((up * self.BANDS).astype(int), far.shape)
+        self._twigs = np.argwhere(self._bloom & (y > top - 0.2 * size)).astype(float)
+        base = int(self._ground[min(width - 1, int(root))])
+        tall = np.arange(int(top), base + 1)
+        bend = np.clip((tall - top) / max(1, base - top), 0, 1)
+        self._trunk = []
+        for row, share in zip(tall, bend):
+            center = middle + (root - middle) * share**0.6
+            half = size * (0.16 + 0.22 * share**3)
+            self._trunk.append((row, round(center - half), max(1, round(2 * half))))
+        self._stars = rng.random(far.shape) < 0.012
+        self._moon = np.hypot((x - 0.37 * width) / 2.1, y - 0.27 * height) / min(
+            max(0.6, height * 0.15), max(0.6, width / 16)
+        )
+
+    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
+        self._prepare(width, height)
+        beats = self._listen(samples, rate, dt)
+        for beat in beats:
+            count = int((4 + 7 * beat.strength) * min(1, len(self._twigs) / 150)) + 1
+            if len(self._twigs):
+                spots = self._twigs[self._rng.integers(len(self._twigs), size=count)]
+                slots = (self._next + np.arange(count)) % self.PETALS
+                self._petals[:, slots] = [*spots.T, self._rng.uniform(0, 6.28, count)]
+                self._next += count
+        row, column, flutter = self._petals
+        landed = row >= self._ground[np.clip(column, 0, width - 1).astype(int)]
+        fly = ~landed * dt * self._pace
+        row += fly * height * (0.10 + 0.03 * np.sin(flutter))
+        column -= fly * width * (0.055 + 0.05 * np.sin(self._time * 1.3 + flutter) ** 2)
+        flutter += fly * 3
+
+        frame = blank(width, height)
+        frame.chars[self._stars] = ord(".")
+        moon = self._moon < 1
+        frame.chars[moon] = np.where(self._moon < 0.72, ord(":"), ord("o"))[moon]
+        frame.colors[moon] = np.where(self._moon < 0.72, STEPS // 2, HIGHLIGHT)[moon]
+        x = np.arange(width)
+        put(frame, self._ground, x, np.where(x % 7 == 3, ord(","), ord("_")), 2)
+        below = np.arange(height)[:, None] > self._ground
+        frame.chars[below] = SPACE
+        if height >= 11 and width >= 56:
+            stand = int(0.12 * width)
+            floor = int(self._ground[stand + 4 : stand + 18].min())
+            legs = max(1, min(6, height // 4) - 3)
+            lines = (*self.GATE, *self.GATE[-1:] * legs)
+            stamp(frame, floor - len(lines) + 1, stand, lines, STEPS - 1)
+        for at, left, wide in self._trunk:
+            put(frame, np.full(wide, at), left + np.arange(wide),
+                np.frombuffer(b"(" + b"|:" * wide, np.uint8)[:wide], 5)  # fmt: skip
+            put(frame, at, left + wide - 1, ord(")"), 5)
+
+        level = self._glow[self._band]
+        light = 0.42 + 0.42 * level + 0.05 * self._pulse + 0.3 * (self._grain - 0.5) - self._shade
+        light = np.clip(light, 0, 0.999)
+        marks = np.frombuffer(b".:*o%&@", np.uint8)
+        bloom = self._bloom
+        frame.chars[bloom] = marks[(light * len(marks)).astype(int)][bloom]
+        frame.colors[bloom] = (10 + np.clip(light * 1.1, 0, 1) * (STEPS - 10))[bloom]
+        frame.colors[bloom & (light > 0.9)] = HIGHLIGHT
+        turn = (flutter * 0.8).astype(int) % 3
+        mark = np.where(landed, ord("."), np.frombuffer(b"*',", np.uint8)[turn])
+        put(frame, np.minimum(row, height - 1), column, mark, np.where(landed, 11, STEPS - turn))
+        return frame
+
+
+class Lanterns(Scene):
+    """Paper lanterns rise over a lake. A new one leaves on every beat."""
+
+    LARGE = (" .---. ", "/`````\\", "|`````|", " \\```/ ", "  '*'  ")
+    MIDDLE = (" .-. ", "(```)", " '*' ")
+    SMALL = ("(*)",)
+
+    def __init__(self) -> None:
+        super().__init__()
+        rng = np.random.default_rng(3)
+        # Across and up (0..1), size (0..2), and the pitch each one listens to.
+        self._sky = [
+            [x, y, kind, rng.integers(self.BANDS)]
+            for x, y, kind in ((0.12, 0.5, 1), (0.3, 0.85, 0), (0.52, 0.68, 0),
+                               (0.7, 0.4, 0), (0.86, 0.75, 1), (0.42, 0.2, 0))
+        ]  # fmt: skip
+        self._count = 0
+
+    def _prepare(self, width: int, height: int) -> None:
+        if self._size == (width, height):
+            return
+        self._size = (width, height)
+        rng = np.random.default_rng(8)
+        self._shore = max(1, round(height * 0.74))
+        x = np.arange(width)
+        away = np.maximum(0, abs(x - 0.58 * width) - 0.035 * width) / max(1, width)
+        rise = np.exp(-away * 6.5) - np.exp(-0.58 * 6.5)
+        self._slope = self._shore - rise * height * 0.52
+        self._stars = rng.random((height, width)) < 0.02
+        self._snow = self._shore - height * 0.52 * (0.64 + 0.07 * (np.abs(x % 6 - 3) / 3))
+
+    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
+        self._prepare(width, height)
+        beats = self._listen(samples, rate, dt)
+        levels = self._glow
+        for beat in beats:
+            self._count += 1
+            across = 0.04 + 0.92 * (self._count * 0.618) % 0.92
+            kind = (2, 0, 1, 0, 1)[self._count % 5]
+            self._sky.append([across, 0.0, kind, (self._count * 7) % self.BANDS])
+        for one in self._sky:  # large ones are nearer, so they seem faster
+            one[1] += dt * self._pace * (0.075 + 0.03 * one[2])
+        self._sky = [one for one in self._sky if one[1] < 1.35][-28:]
+
+        frame = blank(width, height)
+        frame.chars[self._stars] = ord(".")
+        y, x = np.arange(height)[:, None], np.arange(width)
+        top = np.round(self._slope).astype(int)
+        frame.chars[(y >= top) & (y < self._shore)] = SPACE
+        tilt = np.gradient(self._slope) if width > 1 else np.zeros(width)
+        side = np.select([tilt < -0.3, tilt > 0.3], [ord("/"), ord("\\")], ord("_"))
+        snow = (y > top) & (y < self._snow) & (y < self._shore)
+        frame.chars[snow] = np.where((x + y) % 3, ord(":"), ord("'")).astype(np.uint8)[snow]
+        frame.colors[snow] = HIGHLIGHT
+        put(frame, top, x, side, np.where(top < self._snow, HIGHLIGHT, 4))
+
+        # The lake: ripples that drift, brighter where the music is.
+        lake = np.broadcast_to(y >= self._shore, frame.chars.shape)
+        wave = np.sin(x * 0.55 + y * 2.1 + self._time * 1.6) + np.sin(x * 0.23 - y - self._time)
+        frame.chars[lake] = np.where(wave > 0.9, ord("~"), np.where(wave > 0.2, ord("-"), SPACE))[lake]
+        frame.colors[lake] = np.broadcast_to(2, lake.shape)[lake]
+        put(frame, np.full(width, self._shore), x, np.where(x % 9 == 4, ord("."), ord("_")), 4)
+
+        arts = [self.SMALL, self.MIDDLE, self.LARGE]
+        if height < 16 or width < 50:
+            arts = [self.SMALL, self.SMALL, self.MIDDLE]
+        shine: list[tuple[int, int, str, int]] = []
+        for across, up, kind, band in sorted(self._sky, key=lambda one: one[2]):
+            lines, level = arts[kind], float(levels[band])
+            flare = self._pulse * max(0.0, 1 - 5 * up)  # only those that just left
+            sway = np.sin(self._time * 0.9 + across * 40) * (0.6 + 0.5 * kind)
+            left = round(across * (width - 1) + sway - len(lines[0]) / 2)
+            row = round(self._shore - 1 - up * self._shore) - len(lines) + 1
+            warm = 9 + round(6 * min(1.0, 0.25 + 0.6 * level + 0.5 * flare))
+            glow = "%" if level + flare > 0.75 else ":" if level > 0.25 else "."
+            shown = tuple(line.replace("`", glow) for line in lines[: self._shore - row])
+            stamp(frame, row, left, shown, warm)
+            flame = lines[-1].index("*")
+            if row + len(lines) <= self._shore:
+                put(frame, row + len(lines) - 1, left + flame, ord("*"), HIGHLIGHT)
+            # Its light on the water, longer the lower it hangs.
+            for step in range(round((height - self._shore - 1) * (1 - 1.3 * up) * (kind + 1) / 3)):
+                half = kind if step % 2 else max(0, kind - 1)
+                for beside in range(-half, half + 1):
+                    shine.append((self._shore + 1 + step, left + flame + beside, "=~"[step % 2], warm - 2))
+        if shine:
+            row, column, mark, color = zip(*shine)
+            put(frame, row, column, [ord(m) for m in mark], color)
+        return frame
+
+
+class Lofi(Scene):
+    """A girl by the window at night, nodding along, and a cat that does not care."""
+
+    GIRL = (
+        "         .-=========-.         ",
+        "       .'/`,-~~~~~-.`\\'.       ",
+        "      //`/`````|````\\`\\\\      ",
+        "     ||`/`/`/``|`\\``\\`\\`||     ",
+        "    [##]|/``\\__|__/``\\|[##]    ",
+        "    [##]|`EEEE```EEEE`|[##]    ",
+        "    [##]|`EEEE```EEEE`|[##]    ",
+        "     ||`\\`'''``.``'''`/`||     ",
+        "     ||``'.````MM```.'``||     ",
+        "     ||`|``'-.___.-'``|`||     ",
+        "     |/`|```.-|`|-.```|`\\|     ",
+        "     /``/.-'`\\\\`//`'-.\\``\\     ",
+        "    (`.'``````\\V/``````'.`)    ",
+        "     /`````````|`````````\\     ",
+    )
+    OPEN, SHUT = (("/@@\\", "\\@'/"), ("````", "\\__/"))
+    FACE = (" .-~~~-. ", "[|/`|`\\|]", "[|EE`EE|]", " \\``u``/ ", "  '---'  ")
+    CAT = ("  /\\_/\\       ", " (`-.-`)____  ", "  \\`'`/`````) ", "  (_(__)___.' ")
+    MOON = ("  _..", ".' .'", "|  | ", "'. '.", "  '``")
+    CUP = ("._____.", "|`````|)", "'-----'")
+
+    def _prepare(self, width: int, height: int) -> None:
+        if self._size == (width, height):
+            return
+        self._size = (width, height)
+        rng = np.random.default_rng(21)
+        self._stars = rng.random((height, width)) < 0.03
+        ends = np.cumsum(rng.choice([4, 5, 6, 7], width // 4 + 1))
+        x = np.arange(width)
+        self._house = np.searchsorted(ends, x, side="right")
+        self._share = rng.uniform(0.45, 1, self._house[-1] + 1)[self._house]
+        self._pitch = rng.integers(0, self.BANDS, self._house[-1] + 1)[self._house]
+        self._wall = np.diff(self._house, append=-1) != 0
+        self._curtain = rng.random((height, width))
+        self._tall = np.zeros(self.BANDS)
+
+    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
+        self._prepare(width, height)
+        self._listen(samples, rate, dt)
+        levels = self.spectrum.levels
+        self._tall += (levels - self._tall) * (1 - np.exp(-dt / 0.12))
+        y, x = np.arange(height)[:, None], np.arange(width)
+        big = height >= 17 and width >= 60
+        desk = height - (3 if big else 1)
+        sill = max(1, desk - (2 if big else 0))
+
+        frame = blank(width, height)
+        frame.chars[self._stars] = ord(".")
+        if big:
+            stamp(frame, 2, int(0.82 * width), self.MOON, HIGHLIGHT)
+        # The city outside. Every building is a pitch.
+        level = self._tall[self._pitch]
+        roof = sill - np.round((0.12 + 0.62 * level) * self._share * sill).astype(int)
+        inside = (y > roof) & (y < sill)
+        frame.chars[inside] = SPACE
+        window = inside & ((x + y * 3) % 2 == 0) & ~self._wall
+        lit = window & (self._curtain < 0.12 + 0.55 * level)
+        frame.chars[lit] = ord(".")
+        frame.colors[lit] = np.broadcast_to(STEPS // 2 + 1, lit.shape)[lit]
+        edge = inside & self._wall
+        frame.chars[edge] = ord("|")
+        frame.colors[edge] = np.broadcast_to((2 + level * 7).astype(np.uint8), edge.shape)[edge]
+        put(frame, roof, x, np.where(self._wall, SPACE, ord("_")), (2 + level * 7).astype(int))
+        if big:  # the window frame, and the desk
+            frame.chars[0], frame.colors[0] = ord("="), DIM_COLOR
+            for post in (1, width // 4, width - 1 - width // 4, width - 2):
+                frame.chars[1:sill, post], frame.colors[1:sill, post] = ord("|"), DIM_COLOR
+            frame.chars[sill], frame.colors[sill] = ord("="), DIM_COLOR
+            frame.chars[sill + 1 :] = SPACE
+        frame.chars[desk:] = SPACE
+        frame.chars[desk], frame.colors[desk] = ord("_"), 6
+
+        # She nods with the beat: lowest right on it.
+        phase = self._rhythm.phase
+        if phase is None or self._pace < 0.05:
+            nod = int(self._pulse > 0.45)
+        else:
+            nod = int(phase < 0.3 or phase > 0.88)
+        art = self.GIRL if big else self.FACE
+        left = (width - len(art[0])) // 2
+        top = desk - len(art) + (1 if big else 0)
+        self._girl(frame, art, top, left, nod, big)
+        if big:
+            self._table(frame, desk, left, width)
+        return frame
+
+    def _girl(self, frame, art, top: int, left: int, nod: int, big: bool) -> None:
+        awake = self._time % 9 > 5.2 and self._time % 1.9 > 0.12  # mostly she just listens
+        eyes = self.OPEN if awake else self.SHUT
+        seen = 0
+        for number, line in enumerate(art):
+            if big and "EEEE" in line:
+                line, seen = line.replace("EEEE", eyes[seen]), seen + 1
+            line = line.replace("EE", "@@" if awake else "--").replace("MM", "__" if nod else "u`")
+            body = big and number >= len(art) - 4
+            row = top + number + (0 if body else nod)
+            color = 13 if not body else 3
+            stamp(frame, row, left, (line,), color)
+            if not body:  # skin and headphones stand out from the hair
+                for part in ("[##]", "[|", "|]", *eyes, "@@", "=========", "'''"):
+                    at = line.find(part)
+                    while part.strip("`") and at >= 0:
+                        paint = HIGHLIGHT if "@" in part or "_" in part else STEPS if part == "'''" else 5
+                        stamp(frame, row, left + at, (part,), paint)
+                        at = line.find(part, at + 1)
+
+    def _table(self, frame, desk: int, left: int, width: int) -> None:
+        cat = left + 33
+        stamp(frame, desk - 3, cat, self.CAT, 9)
+        tail = "~" if self._pulse > 0.4 else "_"
+        stamp(frame, desk, cat + 13, (tail + "~" + ("'" if tail == "~" else ","),), 9)
+        cup = left - 12
+        stamp(frame, desk - 2, cup, self.CUP, 6)
+        for step in range(3):  # steam
+            sway = np.sin(self._time * 1.7 - step * 1.1)
+            put(frame, desk - 3 - step, cup + 3 + sway * (0.5 + 0.4 * step),
+                ord("(") if sway < 0 else ord(")"), DIM_COLOR)  # fmt: skip
+
+
+class Visualizer:
+    """All pictures. `live` is for sound that is heard the moment it arrives.
+
+    The player knows a little of what comes next; there the sound is centred on
+    what is heard. Live there is no such thing, so beats are shown ahead of time.
+    """
+
+    LEAD = 6  # steps: what it takes to notice a beat and to draw it
+
+    def __init__(self, live: bool = False) -> None:
         self.mode = MODES[0]
         kinds = (
             Bars, Waveform, Mirror, Stars, Donut, Horizon, Galaxy, Helix, Fireworks,
-            Train, City, Vinyl, Jellyfish,
+            Train, City, Vinyl, Jellyfish, Sakura, Lanterns, Lofi,
         )
         self._modes = {mode: kind() for mode, kind in zip(MODES, kinds, strict=True)}
+        for picture in self._modes.values() if live else ():
+            if spectrum := getattr(picture, "spectrum", None):
+                spectrum.live = True
+            if rhythm := getattr(picture, "_rhythm", None):
+                rhythm.lead = self.LEAD
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         return self._modes[self.mode].draw(samples, rate, width, height, dt)

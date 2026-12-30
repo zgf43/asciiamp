@@ -6,7 +6,7 @@ import pytest
 from asciiamp import settings
 from asciiamp.listener import KEEP, RATE, Listener
 from asciiamp.standalone import StandaloneVisualizer
-from asciiamp.visualizer import MODES
+from asciiamp.visualizer import MODES, Visualizer
 from test_ui import screen_text
 
 
@@ -67,6 +67,24 @@ def test_the_volume_of_the_app_does_not_matter(world):
     world.now += 60
     world.feed(0.00005)  # noise is not music
     assert not world.listener.playing and world.listener.recent(480).max() < 0.02
+
+
+def test_the_picture_can_wait_for_late_headphones(world):
+    listener = world.listener
+    listener.shift(-20)
+    assert listener.delay == 0  # it cannot look ahead
+    listener.shift(100)
+    world.feed(0.5, 4800)
+    world.feed(0.25, 4800)  # the last 100 ms are not heard yet
+    assert listener.recent(480) == pytest.approx(0.7)
+    world.now = 0.15  # nothing more came, and all of it has been heard
+    assert not listener.recent(480).any()
+    listener.shift(9999)
+    assert listener.delay == 500
+    assert len(listener.recent(4096)) == 4096
+    world.output, world.now = "headphones", 2
+    listener.playing
+    assert listener.delay == 0
 
 
 def test_silence_counts_as_stopped(world):
@@ -139,6 +157,40 @@ async def test_keys_and_own_look(world):
         assert app.look["frames"] == "round"
     assert settings.read()["look"]["theme"] == "ocean"  # the player keeps its look
     assert make_app(world).look.theme == "purple"
+
+
+async def test_timing_is_remembered(world):
+    async with make_app(world).run_test(size=(100, 20)) as pilot:
+        await pilot.press("full_stop", "full_stop", "comma", "full_stop")
+        assert "Picture 40 ms later" in screen_text(pilot.app)
+    world.listener.delays.clear()
+    make_app(world)
+    assert world.listener.delay == 40
+    settings.save("standalone timing", {"speakers": "x", "tv": -5})
+    world.listener.delays.clear()
+    make_app(world)
+    assert world.listener.delay == 0
+
+
+def test_beats_are_shown_when_they_are_heard():
+    from make_demo_music import tune
+
+    beat, dt = 0.5, 1 / 30
+    song = tune(20, RATE, 57, beat, 0).mean(axis=1)
+    pictures = Visualizer(live=True)
+    pictures.mode = "lofi"
+    rhythm, shown = pictures._modes["lofi"]._rhythm, []
+    for picture in range(10, 590):
+        at = picture * dt
+        end = int(at * 100) * 480  # Windows delivers 10 ms at a time
+        heard = np.pad(song[max(0, end - 4096) : end], (max(0, 4096 - end), 0))
+        if any(hit.kind == "beat" for hit in rhythm.update(heard, RATE, dt)) and at > 8:
+            shown.append((at + beat / 2) % beat - beat / 2)
+    assert len(shown) >= 21  # of 23
+    # Drawing takes the terminal some 25 ms more, so slightly early is right.
+    assert -0.05 < np.median(shown) < 0
+    assert np.percentile(np.abs(shown), 90) < 0.06
+    assert rhythm.phase is not None
 
 
 def test_listens_at_the_rate_the_pictures_expect(world):

@@ -118,6 +118,18 @@ def test_waveform_is_flat_in_silence_and_steady_for_a_tone():
     assert (first.chars == second.chars).mean() > 0.95
 
 
+@pytest.mark.parametrize("mode", ["sakura", "lanterns", "lofi"])
+def test_the_quiet_pictures_never_flash(mode, music):
+    song, rate = sf.read(music / "02.flac", dtype="float32")
+    song, visualizer = song.mean(axis=1), of(mode)
+    filled = []
+    for at in range(0, len(song) - 4096, rate // 30):
+        frame = visualizer.draw(song[at : at + 4096], rate, 92, 28, DT)
+        filled.append(np.isin(frame.chars, list(b"#%&@o*")).mean())
+    jumps = np.abs(np.diff(filled[30:]))
+    assert jumps.max() < 0.02  # of the whole picture
+
+
 def of(mode):
     visualizer = Visualizer()
     visualizer.mode = mode

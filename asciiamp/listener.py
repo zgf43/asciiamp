@@ -18,7 +18,8 @@ from . import com
 from .devices import default_output, default_output_id
 
 RATE = 48000  # Windows converts whatever the output uses to this
-KEEP = 1 << 14  # frames; more than any picture asks for
+KEEP = 1 << 15  # frames; more than any picture asks for, however late
+MOST_LATE = 500  # ms
 CHECK_SECONDS = 1  # how often to look for another output
 QUIET_SECONDS = 1  # silence for this long means that the music has stopped
 QUIET = 1e-4  # about -80 dB
@@ -107,6 +108,9 @@ class Listener:
         self._open, self._output, self._clock = source, output, clock
         self._source = None
         self._output_id: str | None = None
+        # How much later the picture is shown, in ms, for every output. Bluetooth
+        # headphones play the sound late, and Windows does not say how late.
+        self.delays: dict[str, int] = {}
         self._check_at = float("-inf")
         self._kept = np.zeros(KEEP, np.float32)
         self._loudest = SOFTEST
@@ -122,11 +126,24 @@ class Listener:
         return self._clock() - self._last_loud < QUIET_SECONDS
 
     def recent(self, count: int) -> np.ndarray:
-        """The last `count` samples, at a usual level."""
+        """The `count` samples that are heard right now, at a usual level."""
         self._listen()
-        if self._clock() - self._last_block > STALE_SECONDS:
-            return np.zeros(count, np.float32)
-        return self._kept[-count:] * (LEVEL / self._loudest)
+        late, waited = self.delay / 1000, self._clock() - self._last_block
+        if waited > STALE_SECONDS:
+            late -= waited  # nothing new comes in, but the rest is still to be heard
+            if late <= 0:
+                return np.zeros(count, np.float32)
+        end = KEEP - int(late * RATE)
+        return self._kept[end - count : end] * (LEVEL / self._loudest)
+
+    @property
+    def delay(self) -> int:
+        return self.delays.get(self._output_id or "", 0)
+
+    def shift(self, ms: int) -> None:
+        """Show the picture later, or earlier again, on the output in use."""
+        if self._output_id is not None:
+            self.delays[self._output_id] = max(0, min(MOST_LATE, self.delay + ms))
 
     def close(self) -> None:
         source, self._source = self._source, None

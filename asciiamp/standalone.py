@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import time
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -14,15 +15,17 @@ from textual.widget import Widget
 
 from asciiamp import settings
 from asciiamp.art import fit
-from asciiamp.listener import Listener, Song
+from asciiamp.listener import MOST_LATE, Listener, Song
 from asciiamp.look import COLORS, Look
 from asciiamp.panels import VisualizerView
 from asciiamp.ui import AsciiAmp
-from asciiamp.visualizer import MODES
+from asciiamp.visualizer import MODES, Visualizer
 from asciiamp.windows import CustomizeScreen
 
 SAVED = "standalone look"  # the player keeps its own
-HINTS = "v next   c customize   q quit"
+TIMING = "standalone timing"
+STEP = 20  # ms
+HINTS = "v next   , . timing   c customize   q quit"
 
 
 class SongLine(Widget):
@@ -31,7 +34,12 @@ class SongLine(Widget):
     def __init__(self, listener: Listener, song: Song) -> None:
         super().__init__(id="song")
         self.listener, self.song = listener, song
-        self._shown = ""
+        self._shown = self._message = ""
+        self._until = 0.0
+
+    def flash(self, message: str) -> None:
+        self._message, self._until = message, time.monotonic() + 3
+        self.poll()
 
     def on_mount(self) -> None:
         self._shown = self.words
@@ -44,6 +52,8 @@ class SongLine(Widget):
 
     @property
     def words(self) -> str:
+        if time.monotonic() < self._until:
+            return self._message
         if not self.listener.connected:
             return "No sound output found"
         if self.song.title:
@@ -71,6 +81,8 @@ class StandaloneVisualizer(App):
     BINDINGS = [
         Binding("v,V,right,space", "visualizer(1)"),
         Binding("left", "visualizer(-1)"),
+        Binding("comma", f"timing({-STEP})"),
+        Binding("full_stop", f"timing({STEP})"),
         Binding("c,C", "customize"),
         Binding("q,Q,escape", "quit"),
         Binding("ctrl+c", "quit", priority=True),
@@ -82,6 +94,10 @@ class StandaloneVisualizer(App):
         self.look = Look.load(saved.get(SAVED, saved.get("look")))
         super().__init__()
         self.listener, self.song = listener, song
+        delays = saved.get(TIMING)
+        for output, ms in delays.items() if isinstance(delays, dict) else ():
+            if isinstance(ms, int) and 0 <= ms <= MOST_LATE:
+                listener.delays[output] = ms
 
     def get_css_variables(self) -> dict[str, str]:
         return {**super().get_css_variables(), **self.look.css_variables()}
@@ -91,7 +107,10 @@ class StandaloneVisualizer(App):
         yield SongLine(self.listener, self.song)
 
     def on_mount(self) -> None:
-        self.query_one(VisualizerView).border_subtitle = ""
+        view = self.query_one(VisualizerView)
+        view.visualizer = Visualizer(live=True)
+        view.apply_look()
+        view.border_subtitle = ""
 
     def look_changed(self) -> None:
         """Show the new look everywhere and remember it."""
@@ -106,6 +125,15 @@ class StandaloneVisualizer(App):
         mode = self.screen_stack[0].query_one(VisualizerView).visualizer.mode
         self.look.options["visualizer"] = MODES[(MODES.index(mode) + by) % len(MODES)]
         self.look_changed()
+
+    def action_timing(self, ms: int) -> None:
+        """For sound that is heard late, as with Bluetooth headphones."""
+        self.listener.shift(ms)
+        settings.save(TIMING, self.listener.delays)
+        late = self.listener.delay
+        self.screen_stack[0].query_one(SongLine).flash(
+            f"Picture {late} ms later" if late else "Picture as early as possible"
+        )
 
     def action_customize(self) -> None:
         self.push_screen(CustomizeScreen())

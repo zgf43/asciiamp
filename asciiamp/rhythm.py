@@ -23,6 +23,7 @@ class Hit(NamedTuple):
 
 class Rhythm:
     def __init__(self) -> None:
+        self.lead = 0  # show a beat this many steps before it is due
         self._left = 0.0  # time that is not a whole step yet
         self._now = 0  # in steps
         self._loudest = 1e-3
@@ -87,6 +88,13 @@ class Rhythm:
             self._skip_beats()
             return []
         return self._hits()
+
+    @property
+    def phase(self) -> float | None:
+        """How far it is from one beat (0) to the next (1). None without a steady beat."""
+        if self.trust <= 0.3 or not self.period:
+            return None
+        return 1 - (self._next - self._now - self.lead) / self.period % 1
 
     # --------------------------------------------------------------- tempo
 
@@ -160,14 +168,14 @@ class Rhythm:
         self._starts[-1] = struck.get("low", 0) + 0.8 * struck.get("mid", 0)
 
         if steady:
-            away = self._next - now  # steps until the beat is due
+            away = self._next - now - self.lead  # steps until the beat is shown
             early = 0.15 * self.period
             if away <= 0 or (drum and away <= early):
                 self._last_beat = now
                 self._next += self.period
                 self._skip_beats()
                 return [Hit("beat", max(0.55, 0.4 + 0.6 * drum))]
-            if now - self._last_beat < 0.2 * self.period:
+            if now - self._last_beat < 0.2 * self.period + self.lead:
                 return []  # the drum of the beat that was just shown
         elif drum:
             self._last_beat = now
