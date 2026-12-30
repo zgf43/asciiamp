@@ -17,6 +17,9 @@ double-click it. It is a single file for Windows 10/11 that needs no Python, so
 you can copy it anywhere. The first time it asks for your music folder; after
 that it opens the same folder again. Press `o` to choose another one.
 
+Playing music needs nothing else. To **download songs** in the app, you must
+[install ffmpeg first](#downloading-songs).
+
 ## Is it safe? Windows warned me
 
 asciiamp is not a virus. Windows may still warn you, or your antivirus may even
@@ -184,6 +187,17 @@ such as USB sticks and network drives, the player refuses and keeps the file.
 
 ## Downloading songs
 
+> **Install ffmpeg first.** Downloads use yt-dlp, which cannot make the song files
+> without ffmpeg. The app fetches yt-dlp by itself, but not ffmpeg. For YouTube,
+> including searching by name, install Deno too. In PowerShell:
+>
+> ```powershell
+> winget install Gyan.FFmpeg
+> winget install DenoLand.Deno
+> ```
+>
+> Then close asciiamp and start it again from a new window, so that it finds them.
+
 Press `d`, type a song name or paste a link, and press `Enter` to search. Pick a
 result with `Up` / `Down` and press `Enter` again to download it. You can queue
 several, close the window with `Esc` and keep listening: new songs appear at the
@@ -196,8 +210,6 @@ end of the list, and in their alphabetical place the next time you start.
 - The player keeps its own yt-dlp in `%LOCALAPPDATA%\asciiamp`. It is fetched
   from the official releases on first use (about 20 MB) and checked for updates
   once a day when you search. Your own yt-dlp and its settings are not used.
-- It needs ffmpeg, and Deno for YouTube:
-  `winget install Gyan.FFmpeg` and `winget install DenoLand.Deno`.
 - Quitting stops a running download and removes the unfinished file.
 
 Only download music you are allowed to save; YouTube's terms restrict it.
