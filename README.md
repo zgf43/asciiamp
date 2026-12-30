@@ -46,7 +46,13 @@ warnings. You do not have to take my word for it:
 - **Check your download.** Every [release](../../releases) lists the SHA-256
   checksum of its file. Compare it with what this prints:
   `Get-FileHash .\asciiamp.exe`
-- **See the scans** of version 1.2.0 on VirusTotal, from 30 December 2026:
+- **Scan it yourself.** Drop the file on [VirusTotal](https://www.virustotal.com),
+  which checks it with about 70 virus scanners. I encourage you to do this with every
+  version. I will not post scans of each new version any more: every one is a new file
+  to the scanners, and reporting the false alarms to Microsoft each time is tedious.
+  When you read the result, keep in mind that the program is not signed, so a few
+  scanners may flag it.
+- **See the last scans I posted**, of version 1.2.0, from 30 December 2026:
   - The player, `asciiamp.exe`: 3 of 70 scanners flagged it
     ([report](https://www.virustotal.com/gui/file/c525baae12b8359493715d1d7220600d0473963664b93a58cafbeacb1fa45df3)).
   - `asciiamp-visualizer.exe`: 2 of 61 scanners flagged it
