@@ -77,6 +77,19 @@ class Playlist:
         self._at = 0 if more else max(0, self.count - 1)
         return more
 
+    def swap(self, one: int, other: int) -> None:
+        """Two tracks have changed places in the list. With shuffle on, every song
+        keeps its turn."""
+        if self.shuffle:
+            places = {one: other, other: one}
+            self._order = [places.get(i, i) for i in self._order]
+        elif self._at in (one, other):
+            self._at = one + other - self._at
+
+    def start_shuffled(self, current: int | None) -> None:
+        """A new shuffled round from this track, or from a random one."""
+        self.restore(self._rng.randrange(self.count) if current is None else current, [])
+
     def toggle_shuffle(self) -> None:
         current = self.current
         self.shuffle = not self.shuffle
@@ -193,7 +206,8 @@ class Player:
     def __init__(
         self, tracks: list[Track], engine: AudioEngine, leveler: Leveler | None = None
     ) -> None:
-        self.tracks = tracks
+        self.library = tracks  # every song there is
+        self.tracks = tracks  # those that are played: all, or a playlist
         self.engine = engine
         self.leveler = leveler
         self.even = True  # play all songs equally loud
@@ -249,6 +263,40 @@ class Player:
             return self.play_index(0)
         return self.play_index(index, number("at", 0))
 
+    # ----------------------------------------------------------- playlists
+
+    def use(self, tracks: list[Track] | None) -> None:
+        """Play only these songs of the library from now on, or all with None.
+        The one that is playing goes on if it is among them."""
+        song, old = self.loaded, self.playlist
+        self.tracks = self.library if tracks is None else tracks
+        index = next((i for i, track in enumerate(self.tracks) if track is song), None)
+        self.playlist = Playlist(len(self.tracks), describe=self._describe)
+        self.playlist.repeat = old.repeat
+        if old.shuffle and self.tracks:
+            self.playlist.start_shuffled(index)
+        elif index is not None:
+            self.playlist.jump(index)
+        self.loaded_index = index
+        if song is not None and index is None:
+            self.engine.unload()
+            if self.tracks:
+                self.play_index(self.playlist.current)
+
+    def take_out(self, index: int) -> None:
+        """Take a song off the playlist. If it was playing, the next one starts."""
+        loaded, playing = index == self.loaded_index, self.engine.playing
+        if loaded:
+            self.engine.unload()
+        self._drop(index, playing)
+
+    def swap(self, one: int, other: int) -> None:
+        """Let two songs of the playlist change places."""
+        self.tracks[one], self.tracks[other] = self.tracks[other], self.tracks[one]
+        self.playlist.swap(one, other)
+        if self.loaded_index in (one, other):
+            self.loaded_index = one + other - self.loaded_index
+
     # ------------------------------------------------------------ loudness
 
     def _level(self, track: Track) -> float:
@@ -282,12 +330,14 @@ class Player:
         return self._load_current(at) or self._step(self.playlist.advance)
 
     def has(self, video_id: str) -> bool:
-        """Is this song from the internet in the list? Its id is in the filename."""
-        return any(track.path.stem.endswith(f"[{video_id}]") for track in self.tracks)
+        """Is this song from the internet here already? Its id is in the filename."""
+        return any(track.path.stem.endswith(f"[{video_id}]") for track in self.library)
 
     def add(self, track: Track) -> None:
-        self.tracks.append(track)
-        self.playlist.add()
+        """A new song. An open playlist stays as it is."""
+        self.library.append(track)
+        if self.tracks is self.library:
+            self.playlist.add()
         if self.leveler is not None:
             self.leveler.hurry(track.path)
 
@@ -308,15 +358,18 @@ class Player:
                 self._load_again(place, playing)
             self.message = f"Could not delete {track.path.name}: {exc}"
             return False
+        self._drop(index, playing)
+        return True
+
+    def _drop(self, index: int, playing: bool) -> None:
         del self.tracks[index]
         more = self.playlist.remove(index)
-        if loaded:
+        if index == self.loaded_index:
             self.loaded_index = None
             if playing and more:
                 self.play_index(self.playlist.current)
         elif self.loaded_index is not None and self.loaded_index > index:
             self.loaded_index -= 1
-        return True
 
     def _load_again(self, place: float, playing: bool) -> None:
         try:

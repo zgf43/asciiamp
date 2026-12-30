@@ -12,6 +12,7 @@ from rich.text import Text
 from textual import events
 from textual.color import Color
 from textual.geometry import Region
+from textual.markup import escape
 from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
@@ -199,6 +200,7 @@ class TrackList(Widget):
         self.rows = list(range(len(player.tracks)))  # track index of every row
         self.cursor = 0
         self.top = 0
+        self.heading = "TRACKS"
         self._query = ""
         self._keys = [search_key(track) for track in player.tracks]
 
@@ -230,6 +232,20 @@ class TrackList(Widget):
             self.filter(self._query)
         self.refresh()
 
+    def list_changed(self, heading: str) -> None:
+        """The player plays from another list now."""
+        self.heading = heading
+        self._keys = [search_key(track) for track in self.player.tracks]
+        self.rows = []
+        self.filter("")
+        if self.player.loaded_index is not None:
+            self.select(self.player.loaded_index)
+
+    def swapped(self, one: int, other: int) -> None:
+        """These two songs have changed places, and the cursor follows the first."""
+        self._keys[one], self._keys[other] = self._keys[other], self._keys[one]
+        self.move_to(other)
+
     def track_added(self) -> None:
         """The player has one more track, at the end."""
         self._keys.append(search_key(self.player.tracks[-1]))
@@ -259,7 +275,8 @@ class TrackList(Widget):
         ]
         self.cursor = self.top = 0
         count, total = len(self.rows), len(self.player.tracks)
-        self.border_title = f"TRACKS {count}/{total}" if words else "TRACKS"
+        title = f"{self.heading} {count}/{total}" if words else self.heading
+        self.border_title = escape(title)  # a playlist can have any name
         if before in self.rows:
             self.cursor = self.rows.index(before)
         self.move_to(self.cursor)
@@ -442,6 +459,8 @@ class StatusLine(Widget):
         "n/p skip",
         "/ search",
         "d download",
+        "m playlists",
+        "a add to playlist",
         "del delete",
         "c customize",
         "v visual",

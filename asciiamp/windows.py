@@ -1,4 +1,4 @@
-"""The windows that open on top: help, delete, download and customize."""
+"""The windows that open on top: help, delete, download, playlists and customize."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Input, Static
 
+from . import playlists
 from .art import clock, fit
 from .com import clipboard_text
 from .downloads import Downloader, Result, Search
@@ -38,7 +39,10 @@ HELP = [
     ("/", "search title, artist, album"),
     ("Esc", "leave search, show everything"),
     ("d", "download a song from the internet"),
-    ("Delete", "delete the selected song"),
+    ("Delete", "delete song (or take off list)"),
+    ("m", "playlists"),
+    ("a", "add the song to a playlist"),
+    ("Shift+Up/Down", "move the song in a playlist"),
     ("c", "customize colors and layout"),
     ("o", "open another music folder"),
     ("?", "this help"),
@@ -233,6 +237,215 @@ class DownloadScreen(ModalScreen):
             self._found_for = text
             self._search = Search(text, self.downloads.tool)
             self.list.show([], self._search.message)
+
+
+class RowChosen(Message):
+    """The user double-clicked a row."""
+
+
+class RowList(Widget):
+    """Rows with a mark, a name and a detail."""
+
+    def __init__(self) -> None:
+        super().__init__(id="rows")
+        self.rows: list[tuple[str, str, str]] = []
+        self.cursor = 0
+
+    @property
+    def top(self) -> int:
+        return max(0, self.cursor - max(1, self.size.height) + 1)
+
+    def show(self, rows: list[tuple[str, str, str]], cursor: int) -> None:
+        self.rows, self.cursor = rows, cursor
+        self.refresh()
+
+    def move(self, rows: int) -> None:
+        self.cursor = max(0, min(self.cursor + rows, len(self.rows) - 1))
+        self.refresh()
+
+    def on_click(self, event: events.Click) -> None:
+        spot = event.get_content_offset(self)
+        if spot is None or self.top + spot.y >= len(self.rows):
+            return
+        self.screen.action_move(self.top + spot.y - self.cursor)
+        if event.chain >= 2:
+            self.post_message(RowChosen())
+
+    def render(self) -> Text:
+        look, width = self.app.look, self.size.width
+        text = Text(no_wrap=True, overflow="crop", end="")
+        for at in range(self.top, min(len(self.rows), self.top + self.size.height)):
+            mark, name, detail = self.rows[at]
+            here = f" on {look['selected']}" if at == self.cursor else ""
+            color = look["accent"] if mark.strip() else look["text"]
+            text.append(f"{mark} {fit(name, max(1, width - 3 - len(detail)))}", color + here)
+            text.append(f" {detail}\n", look["dim"] + here)
+        text.rstrip()
+        return text
+
+
+class PlaylistScreen(ModalScreen):
+    """Lists the playlists. Opens one, or adds `track` to one if it is given."""
+
+    AUTO_FOCUS = None
+    ALL, NEW = "All songs", "+ new playlist"
+    BINDINGS = [
+        Binding("escape", "close", "Close"),
+        Binding("m,M,q,Q", "close"),
+        Binding("up", "move(-1)"),
+        Binding("down", "move(1)"),
+        Binding("enter", "enter"),
+        Binding("n,N", "new"),
+        Binding("r,R", "rename"),
+        Binding("delete", "delete"),
+        Binding("y,Y", "yes"),
+        Binding("space", "app.toggle"),
+    ]
+
+    def __init__(self, track: Track | None = None) -> None:
+        super().__init__()
+        self.track = track
+        self.rows: list[tuple[str, str]] = []  # names, "" for the special row, and details
+        self._doing = ""  # "new" or "rename" while typing, "delete" while asking
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="playlists") as box:
+            box.border_title = "PLAYLISTS" if self.track is None else "ADD TO PLAYLIST"
+            yield RowList()
+            with Horizontal(id="namebar"):
+                yield Static("name:")
+                yield LinkInput(id="name", placeholder="then Enter", max_length=60)
+
+    def on_mount(self) -> None:
+        self.box = self.query_one("#playlists")
+        self.list = self.query_one(RowList)
+        self.input = self.query_one("#name", Input)
+        self._fill(self.app.playlist if self.track is None else self.app.added_to)
+
+    @property
+    def selected(self) -> str:
+        return self.rows[self.list.cursor][0] if self.rows else ""
+
+    def _fill(self, name: str) -> None:
+        """Read the lists, and put the cursor on this one."""
+        library = self.app.player.library
+        try:
+            lists = playlists.summary(library)
+            has = [n for n in lists if self.track and playlists.holds(n, self.track)]
+        except OSError as exc:
+            lists, has = {}, []
+            self.app.status.flash(f"The playlists cannot be read: {exc}")
+        rows = [
+            (n, "has it" if n in has else f"{here}" + (f" (+{gone} not here)" if gone else ""))
+            for n, (here, gone) in lists.items()
+        ]
+        special = ("", str(len(library)) if self.track is None else "")
+        self.rows = [special, *rows] if self.track is None else [*rows, special]
+        label = self.ALL if self.track is None else self.NEW
+        now = self.app.playlist if self.track is None else None
+        names = [n for n, _ in self.rows]
+        self.list.show(
+            [(">" if n == now else " ", n or label, detail) for n, detail in self.rows],
+            names.index(name) if name in names else 0,
+        )
+        self._show_hint()
+
+    def _show_hint(self, text: str = "") -> None:
+        if not text and self._doing == "delete":
+            text = "Delete this list? y deletes, n keeps"
+        elif not text and self._doing:
+            text = "Enter saves, Esc goes back"
+        elif not text:
+            keys = "Enter opens" if self.track is None else "Enter adds"
+            text = f"{keys}, n new" + (", r rename, Del" if self.selected else "")
+        self.box.border_subtitle = text
+
+    def _stop(self) -> None:
+        self._doing = ""
+        self.query_one("#namebar").display = False
+        self.set_focus(None)
+        self._show_hint()
+
+    def _type(self, doing: str, name: str) -> None:
+        self._doing = doing
+        self.query_one("#namebar").display = True
+        self.input.value = name
+        self.input.cursor_position = len(name)
+        self.input.focus()
+        self._show_hint()
+
+    def action_close(self) -> None:
+        if self._doing:
+            self._stop()
+        else:
+            self.dismiss()
+
+    def action_move(self, rows: int) -> None:
+        if not self._doing:
+            self.list.move(rows)
+            self._show_hint()
+
+    @on(RowChosen)
+    def action_enter(self) -> None:
+        if self._doing:
+            return
+        if self.track is None:
+            self.dismiss()
+            self.app.open_playlist(self.selected)
+        elif self.selected:
+            self._add(self.selected)
+        else:
+            self.action_new()
+
+    def _add(self, name: str) -> None:
+        self.dismiss()
+        self.app.add_to_playlist(name, self.track)
+
+    def action_new(self) -> None:
+        if self._doing == "delete":
+            self._stop()  # n for no
+        elif not self._doing:
+            self._type("new", "")
+
+    def action_rename(self) -> None:
+        if not self._doing and self.selected:
+            self._type("rename", self.selected)
+
+    def action_delete(self) -> None:
+        if not self._doing and self.selected:
+            self._doing = "delete"
+            self._show_hint()
+
+    def action_yes(self) -> None:
+        if self._doing == "delete":
+            name = self.selected
+            self._doing = ""
+            if self.app.delete_playlist(name):
+                self._fill("")
+
+    @on(Input.Submitted, "#name")
+    def _named(self) -> None:
+        name, doing, old = playlists.tidy(self.input.value), self._doing, self.selected
+        if not name:
+            self._stop()
+            return
+        try:
+            other = playlists.taken(name, old if doing == "rename" else "")
+            if other:
+                self._show_hint(f"There is a list called {other}")
+                return
+            self._stop()
+            if doing == "rename":
+                self.app.rename_playlist(old, name)
+            elif self.track is None:
+                playlists.create(name)
+            else:
+                self._add(name)
+                return
+        except OSError as exc:
+            self.app.status.flash(f"That did not work: {exc}")
+            return
+        self._fill(name)
 
 
 class LookList(Widget):

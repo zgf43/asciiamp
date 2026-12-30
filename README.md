@@ -131,7 +131,10 @@ some deliberately broken files, to `demo_music`:
 | `/` | search title, artist, album and filename; accents do not matter |
 | `Esc` | leave search and show everything |
 | `d` | download a song from the internet |
-| `Delete` | delete the selected song (asks first) |
+| `Delete` | delete the selected song (asks first); in a playlist, only take it off the list |
+| `m` | playlists: open, make, rename or delete one |
+| `a` | add the selected song to a playlist |
+| `Shift` + `Up` / `Down` | move the selected song in a playlist |
 | `c` | customize colors and layout |
 | `o` | open another music folder |
 | `?` | help |
@@ -142,8 +145,8 @@ match and gives the keys back to the player.
 
 ## Carrying on
 
-The player starts with the song and the spot where you left it, with the same
-volume, shuffle, repeat and lyrics settings. A shuffled round also goes on, so
+The player starts with the song and the spot where you left it, in the same
+playlist and with the same volume, shuffle, repeat and lyrics settings. A shuffled round also goes on, so
 songs you have already heard do not come back early. The place is saved every few
 seconds, so closing the window is fine.
 
@@ -197,9 +200,27 @@ songs yourself in between. Songs of the same artist are kept apart where that is
 possible. With repeat set to all, each round gets a new order, and the songs you
 heard last do not come back early in the next one.
 
+## Playlists
+
+Select a song and press `a` to add it to a playlist, or to start a new one. The list
+you used last is already selected, so `a` and `Enter` add the next song.
+
+Press `m` to see your playlists and `Enter` to open one. The song list then shows only
+its songs, and playing, shuffle, repeat and search stay inside it. A song that is in
+the playlist plays on when you open it. **All songs**, at the top, brings everything
+back.
+
+- In a playlist, `Shift` + `Up` / `Down` moves the selected song, and `Delete` takes
+  it off the list. The file stays on your PC.
+- In the `m` window, `n` makes a playlist, `r` renames one and `Delete` deletes one.
+  Its songs stay too.
+- A playlist remembers where its songs are. Songs that are not in the folder you have
+  open are left out and counted; they are back when you open their folder. If you move
+  or rename a file, add it again.
+
 ## Deleting songs
 
-Select a song and press `Delete`. The player asks first: `y` moves the file to
+Select a song in the list of all songs and press `Delete`. The player asks first: `y` moves the file to
 the Windows Recycle Bin, `n` or `Esc` keeps it. To get a song back, restore it
 from the Recycle Bin and start the player again.
 
@@ -297,7 +318,8 @@ With Python, start it with `python -m asciiamp.standalone`.
 - **Unplugged or changed sound output**: playback moves to the new Windows
   default output. If there is none, it pauses; `Space` tries again.
 - **The remembered folder, place and look** are stored in
-  `%APPDATA%\asciiamp\settings.json`; loudness and lyrics in
+  `%APPDATA%\asciiamp\settings.json`, playlists in `playlists.json` beside it;
+  loudness and lyrics in
   `%LOCALAPPDATA%\asciiamp`.
 - **Large folders** open at once. Tags are read in the background, so for a
   while search only finds what is in the filenames.
@@ -312,6 +334,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/folders.py` | the folder window, and remembering the folder |
 | `asciiamp/settings.py` | the file with everything that is remembered |
 | `asciiamp/look.py` | themes, own colors and layout choices |
+| `asciiamp/playlists.py` | the file with the playlists |
 | `asciiamp/loudness.py` | measures songs, so that all play equally loud |
 | `asciiamp/mediakeys.py` | the media controls of Windows |
 | `asciiamp/lyrics.py` | finds lyrics and the line being sung |
@@ -326,7 +349,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/listener.py` | hears what the computer plays |
 | `asciiamp/standalone.py` | the visualizer for other apps |
 | `asciiamp/panels.py` | the parts of the main screen |
-| `asciiamp/windows.py` | the help, delete, download and customize windows |
+| `asciiamp/windows.py` | the help, delete, download, playlist and customize windows |
 | `asciiamp/ui.py` | the app itself: puts those together and handles the keys |
 
 The sound card callback only copies ready-made samples: no disk access and no
