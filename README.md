@@ -46,17 +46,16 @@ warnings. You do not have to take my word for it:
 - **Check your download.** Every [release](../../releases) lists the SHA-256
   checksum of its file. Compare it with what this prints:
   `Get-FileHash .\asciiamp.exe`
-- **See the scans** on VirusTotal, from 30 December 2026. The player was scanned as
-  version 1.1.0; version 1.2.0 has not been scanned yet. The visualizer is the same
-  file in both:
-  - The player, `asciiamp.exe`: 3 of 69 scanners flagged it
-    ([report](https://www.virustotal.com/gui/file/4efb6261edd154886de2a5daa639163f4a30cd759f005c16b703482c254ca481)).
+- **See the scans** of version 1.2.0 on VirusTotal, from 30 December 2026:
+  - The player, `asciiamp.exe`: 3 of 70 scanners flagged it
+    ([report](https://www.virustotal.com/gui/file/c525baae12b8359493715d1d7220600d0473963664b93a58cafbeacb1fa45df3)).
   - `asciiamp-visualizer.exe`: 2 of 61 scanners flagged it
     ([report](https://www.virustotal.com/gui/file/0ab201cfdeeae9356813cb2c3b212ed99dde8775e6055f2285e886fdfadcfc18)).
 
   Bkav Pro and SecureAge flagged both, with only a general label. Microsoft
-  flagged the player, but not the visualizer, as `Program:Win32/Wacapew.C!ml`.
-  The `!ml` means that this is a guess by machine learning, not a known virus.
+  flagged the player, but not the visualizer, as `Trojan:Win32/Wacatac.B!ml`. That
+  sounds serious, but the `!ml` means that it is a guess by machine learning, not a
+  known virus. It gave version 1.1.0 another label, `Program:Win32/Wacapew.C!ml`.
   I believe these are false alarms: the apps are new, unsigned and packed into
   one file that unpacks itself when it starts, which some scanners distrust.
   Windows may still block the player because of it.
