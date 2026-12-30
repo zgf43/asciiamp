@@ -7,6 +7,19 @@ follows the sound you are hearing.
 
 **[Download for Windows](../../releases/latest)**
 
+> [!IMPORTANT]
+> **To download songs in the app, install ffmpeg first.** The app gets yt-dlp by
+> itself, but yt-dlp cannot make the song files without ffmpeg. YouTube also needs
+> Deno. Run these in PowerShell:
+>
+> ```powershell
+> winget install Gyan.FFmpeg
+> winget install DenoLand.Deno
+> ```
+>
+> **Then restart your PC** if the app still says that ffmpeg is needed. Playing your
+> own music needs none of this.
+
 Plays **MP3, FLAC, OGG, Opus and WAV**. It cannot read M4A, AAC, WebM or WMA;
 such files are left out and counted in a message.
 
@@ -19,10 +32,6 @@ that it opens the same folder again. Press `o` to choose another one.
 
 Listening in Spotify, YouTube Music or another app? `asciiamp-visualizer.exe`, from
 the same page, is [the visualizer on its own](#the-visualizer-for-other-apps).
-
-Playing music needs nothing else. To **download songs** in the app, you must
-[install ffmpeg first](#downloading-songs), and you may need to restart your PC
-afterwards.
 
 ## Is it safe? Windows warned me
 
@@ -197,18 +206,7 @@ such as USB sticks and network drives, the player refuses and keeps the file.
 
 ## Downloading songs
 
-> **Install ffmpeg first.** Downloads use yt-dlp, which cannot make the song files
-> without ffmpeg. The app fetches yt-dlp by itself, but not ffmpeg. For YouTube,
-> including searching by name, install Deno too. In PowerShell:
->
-> ```powershell
-> winget install Gyan.FFmpeg
-> winget install DenoLand.Deno
-> ```
->
-> Then close asciiamp and start it again. If it still says that ffmpeg is needed,
-> restart your PC: Windows may not show newly installed programs to other apps
-> until then.
+This needs ffmpeg, and Deno for YouTube; see [the top of this page](#asciiamp).
 
 Press `d`, type a song name or paste a link, and press `Enter` to search. Pick a
 result with `Up` / `Down` and press `Enter` again to download it. You can queue
