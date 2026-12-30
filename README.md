@@ -67,7 +67,8 @@ warnings. You do not have to take my word for it:
   Windows may still block the player because of it.
 - **Build it yourself**, as described below, and never use my file at all.
 
-It goes online only for the lyrics and downloads described below. It has no ads,
+It goes online only for the lyrics, downloads and [update check](#updating) described
+below. It has no ads,
 no accounts and no tracking.
 
 If you see "Windows protected your PC" and are happy with the file, choose **More
@@ -144,11 +145,26 @@ some deliberately broken files, to `demo_music`:
 | `Shift` + `Up` / `Down` | move the selected song in a playlist |
 | `c` | customize colors and layout |
 | `o` | open another music folder |
+| `u` | update the app |
 | `?` | help |
 | `q` | quit |
 
 While the search box is active, letters go into the box. `Enter` plays the
 match and gives the keys back to the player.
+
+## Updating
+
+When a new version is out, the app says so at the bottom of the window. Press `u`, then
+`y`: it downloads the new version, closes, and starts again with the same song. If you
+do nothing, you keep the version you have.
+
+- The app asks GitHub for the newest version each time it starts. Nothing about you or
+  your music is sent, and nothing is downloaded until you press `y`.
+- The new file is used only if it matches the checksum of the release and runs on your
+  PC. Otherwise your version stays.
+- This came with version 1.3.0. From an older one, download the app once more by hand.
+- `asciiamp-visualizer.exe` does not update itself, and neither does the player if you
+  run it with Python.
 
 ## Carrying on
 
@@ -348,6 +364,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/recycle.py` | moves deleted songs to the Recycle Bin |
 | `asciiamp/com.py` | helper to call Windows |
 | `asciiamp/downloads.py` | searches and downloads with yt-dlp, and keeps it up to date |
+| `asciiamp/updates.py` | finds a new version of the app and puts it in place |
 | `asciiamp/process.py` | runs yt-dlp so that it can always be stopped |
 | `asciiamp/player.py` | playlist order, shuffle, repeat, skipping broken files |
 | `asciiamp/library.py` | finds files, reads tags, search text |
@@ -356,7 +373,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/listener.py` | hears what the computer plays |
 | `asciiamp/standalone.py` | the visualizer for other apps |
 | `asciiamp/panels.py` | the parts of the main screen |
-| `asciiamp/windows.py` | the help, delete, download, playlist and customize windows |
+| `asciiamp/windows.py` | the help, delete, download, update, playlist and customize windows |
 | `asciiamp/ui.py` | the app itself: puts those together and handles the keys |
 
 The sound card callback only copies ready-made samples: no disk access and no

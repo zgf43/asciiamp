@@ -11,6 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
+from asciiamp import __version__
 from asciiamp.folders import (
     choose_folder,
     front_window,
@@ -30,6 +31,7 @@ def play(folder: Path) -> tuple[int, Path | None]:
         from asciiamp.mediakeys import MediaKeys
         from asciiamp.player import Player
         from asciiamp.ui import AsciiAmp
+        from asciiamp.updates import install
     except Exception as exc:
         print(f"The sound system could not be started.\n{exc}")
         print("Check that the Windows Audio service is running.")
@@ -46,6 +48,12 @@ def play(folder: Path) -> tuple[int, Path | None]:
         engine.close()
         keys.close()
         leveler.close()
+    if app.new_program is not None:
+        try:
+            install(app.new_program)
+        except OSError as exc:
+            show_message(f"The update could not be installed, so nothing changed.\n\n{exc}")
+            return 0, folder
     return app.return_code or 0, next_folder
 
 
@@ -68,6 +76,9 @@ def run(folder: Path | None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args == ["--version"]:  # an update asks this, to see whether it runs
+        print(f"asciiamp {__version__}")
+        return 0
     if len(args) > 1 or args[:1] in (["-h"], ["--help"]):
         print("Usage: asciiamp [music folder]")
         return 0 if args[0] in ("-h", "--help") else 2

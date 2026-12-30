@@ -478,6 +478,7 @@ class StatusLine(Widget):
         super().__init__(id="status")
         self.message = ""
         self.progress = ""
+        self.offer = ""  # a hint that comes before all others
         self._timer = None
 
     def show_progress(self, text: str) -> None:
@@ -503,8 +504,10 @@ class StatusLine(Widget):
             return Text(fit(f"! {self.message}", width), look["accent"], no_wrap=True)
         if self.progress:
             return Text(fit(self.progress, width), look["main"], no_wrap=True)
-        shown: list[str] = []
+        shown = [self.offer] if self.offer else []
         for hint in self.HINTS:  # most important first; the rest if there is room
             if len("   ".join([*shown, hint])) <= width:
                 shown.append(hint)
-        return Text("   ".join(shown), look["dim"], no_wrap=True)
+        text = Text("   ".join(shown), look["dim"], no_wrap=True)
+        text.stylize(look["accent"], 0, len(self.offer))
+        return text

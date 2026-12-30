@@ -1,4 +1,4 @@
-"""The windows that open on top: help, delete, download, playlists and customize."""
+"""The windows that open on top: help, delete, download, update, playlists and customize."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Input, Static
 
-from . import playlists
+from . import __version__, playlists
 from .art import clock, fit
 from .com import clipboard_text
 from .downloads import Downloader, Result, Search
 from .library import Track, clean
 from .look import COLORS, OPTIONS, parse_color, readable
 from .player import Player
+from .updates import Release, Update
 
 HELP = [
     ("Space", "play / pause"),
@@ -45,6 +46,7 @@ HELP = [
     ("Shift+Up/Down", "move the song in a playlist"),
     ("c", "customize colors and layout"),
     ("o", "open another music folder"),
+    ("u", "update the app"),
     ("?", "this help"),
     ("q", "quit"),
 ]
@@ -63,7 +65,8 @@ class HelpScreen(ModalScreen):
             text.append(f"{keys:>13}  ", f"bold {look['accent']}")
             text.append(meaning + "\n", look["text"])
         text.append("\n    While searching, letters are typed into\n", look["dim"])
-        text.append("    the search box. Enter plays the match.", look["dim"])
+        text.append("    the search box. Enter plays the match.\n", look["dim"])
+        text.append(f"\n    This is asciiamp {__version__}.", look["dim"])
         box = Static(text, id="help")
         box.border_title = "KEYS"
         box.border_subtitle = "Esc closes"
@@ -94,6 +97,57 @@ class DeleteScreen(ModalScreen):
         box.border_title = "DELETE"
         box.border_subtitle = "y deletes, n keeps"
         yield box
+
+
+class UpdateScreen(ModalScreen):
+    """Asks before updating, and shows how it goes. Gives the new program when ready."""
+
+    BINDINGS = [
+        Binding("y,Y", "start", "Update"),
+        Binding("n,N,escape", "dismiss", "Not now"),
+        Binding("space", "app.toggle"),
+    ]
+
+    def __init__(self, release: Release) -> None:
+        super().__init__()
+        self.release = release
+        self._update: Update | None = None
+
+    def compose(self) -> ComposeResult:
+        look = self.app.look
+        text = Text("Version ", look["text"])
+        text.append(self.release.version, f"bold {look['accent']}")
+        text.append(f" is out. You have {__version__}.\n\n")
+        text.append(
+            f"This downloads {self.release.megabytes} MB and starts the player again.\n"
+            "Your songs, playlists and settings stay as they are.", look["dim"]
+        )
+        box = Static(text, id="update")
+        box.border_title = "UPDATE"
+        box.border_subtitle = "y updates, n not now"
+        yield box
+
+    def on_mount(self) -> None:
+        self.set_interval(0.1, self._poll)
+
+    def on_unmount(self) -> None:
+        if self._update is not None:
+            self._update.cancel()
+
+    def action_start(self) -> None:
+        if self._update is None:
+            self._update = Update(self.release)
+            self.query_one("#update").border_subtitle = "Esc cancels"
+
+    def _poll(self) -> None:
+        if self._update is None:
+            return
+        if self._update.program is not None:
+            self.dismiss(self._update.program)
+        else:
+            self.query_one("#update", Static).update(
+                Text(self._update.message, self.app.look["text"])
+            )
 
 
 class LinkInput(Input):

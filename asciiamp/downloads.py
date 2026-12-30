@@ -71,6 +71,32 @@ def explain(errors: str) -> str:
     return clean(text.split("; please report")[0].split(". Use --")[0])[:200]
 
 
+def file_hash(file: Path) -> str:
+    with file.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def receive(
+    reply, file: Path, wanted: str, task: Task, report: Callable[[str], None], name: str
+) -> None:
+    """Save a program that is being downloaded, but only if it arrives whole."""
+    fresh = file.with_suffix(".new")
+    try:
+        with fresh.open("wb") as out:
+            total, done = int(reply.headers.get("Content-Length") or 0), 0
+            while block := reply.read(1 << 16):
+                task.check()
+                out.write(block)
+                done += len(block)
+                percent = f" {100 * done // total}%" if total else ""
+                report(f"Getting {name}{percent}")
+        if file_hash(fresh) != wanted:
+            raise ValueError("the file arrived damaged")
+        os.replace(fresh, file)
+    finally:
+        fresh.unlink(missing_ok=True)
+
+
 class YtDlp:
     """The player's own copy of yt-dlp."""
 
@@ -91,7 +117,7 @@ class YtDlp:
                     return False
             try:
                 wanted = self._published_hash()
-                if have and self._hash(self.exe) == wanted:
+                if have and file_hash(self.exe) == wanted:
                     os.utime(self.exe)  # remember when we last checked
                     return False
                 self._install(wanted, task, report)
@@ -105,11 +131,6 @@ class YtDlp:
     def _open(name: str):
         return urllib.request.urlopen(RELEASE + name, timeout=15)
 
-    @staticmethod
-    def _hash(file: Path) -> str:
-        with file.open("rb") as data:
-            return hashlib.file_digest(data, "sha256").hexdigest()
-
     def _published_hash(self) -> str:
         with self._open("SHA2-256SUMS") as reply:
             for line in reply.read().decode("ascii", "replace").splitlines():
@@ -120,21 +141,8 @@ class YtDlp:
 
     def _install(self, wanted: str, task: Task, report: Callable[[str], None]) -> None:
         self.exe.parent.mkdir(parents=True, exist_ok=True)
-        fresh = self.exe.with_suffix(".new")
-        try:
-            with self._open(PROGRAM) as reply, fresh.open("wb") as out:
-                total, done = int(reply.headers.get("Content-Length") or 0), 0
-                while block := reply.read(1 << 16):
-                    task.check()
-                    out.write(block)
-                    done += len(block)
-                    percent = f" {100 * done // total}%" if total else ""
-                    report(f"Getting yt-dlp{percent}")
-            if self._hash(fresh) != wanted:
-                raise ValueError("the file arrived damaged")
-            os.replace(fresh, self.exe)
-        finally:
-            fresh.unlink(missing_ok=True)
+        with self._open(PROGRAM) as reply:
+            receive(reply, self.exe, wanted, task, report, "yt-dlp")
 
     def run(
         self,
