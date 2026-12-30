@@ -35,14 +35,18 @@ warnings. You do not have to take my word for it:
 - **Check your download.** Every [release](../../releases) lists the SHA-256
   checksum of its file. Compare it with what this prints:
   `Get-FileHash .\asciiamp.exe`
-- **See the scans.** On 29 December 2026, 63 of the 65 scanners on VirusTotal
-  found nothing in version 1.0.0, Microsoft's among them
-  ([report](https://www.virustotal.com/gui/file/b1767d084cef6662eca792dd79efb59a3afa955247c22368a7bd0da03c1bcca1)).
-  Two did flag it: Bkav Pro and SecureAge. Both gave only a general label, no
-  known virus, and I believe they are false alarms. The app is new, unsigned and
-  packed into one file that unpacks itself when it starts, which some scanners
-  distrust. That report is about `asciiamp.exe` 1.0.0; later files have not been
-  uploaded there by me. You can also scan them with your own antivirus.
+- **See the scans** of version 1.1.0 on VirusTotal, from 30 December 2026:
+  - The player, `asciiamp.exe`: 3 of 69 scanners flagged it
+    ([report](https://www.virustotal.com/gui/file/4efb6261edd154886de2a5daa639163f4a30cd759f005c16b703482c254ca481)).
+  - `asciiamp-visualizer.exe`: 2 of 61 scanners flagged it
+    ([report](https://www.virustotal.com/gui/file/0ab201cfdeeae9356813cb2c3b212ed99dde8775e6055f2285e886fdfadcfc18)).
+
+  Bkav Pro and SecureAge flagged both, with only a general label. Microsoft
+  flagged the player, but not the visualizer, as `Program:Win32/Wacapew.C!ml`.
+  The `!ml` means that this is a guess by machine learning, not a known virus.
+  I believe these are false alarms: the apps are new, unsigned and packed into
+  one file that unpacks itself when it starts, which some scanners distrust.
+  Windows may still block the player because of it.
 - **Build it yourself**, as described below, and never use my file at all.
 
 It goes online only for the lyrics and downloads described below. It has no ads,
