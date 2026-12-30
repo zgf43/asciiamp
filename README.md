@@ -46,7 +46,9 @@ warnings. You do not have to take my word for it:
 - **Check your download.** Every [release](../../releases) lists the SHA-256
   checksum of its file. Compare it with what this prints:
   `Get-FileHash .\asciiamp.exe`
-- **See the scans** of version 1.1.0 on VirusTotal, from 30 December 2026:
+- **See the scans** on VirusTotal, from 30 December 2026. The player was scanned as
+  version 1.1.0; version 1.2.0 has not been scanned yet. The visualizer is the same
+  file in both:
   - The player, `asciiamp.exe`: 3 of 69 scanners flagged it
     ([report](https://www.virustotal.com/gui/file/4efb6261edd154886de2a5daa639163f4a30cd759f005c16b703482c254ca481)).
   - `asciiamp-visualizer.exe`: 2 of 61 scanners flagged it
