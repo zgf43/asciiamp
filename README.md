@@ -1,13 +1,26 @@
 # asciiamp
 
-A music player for the terminal, drawn in plain ASCII, with a visualizer that
-follows the sound you are hearing.
+**A free terminal music player and visualizer for Windows, drawn in plain text.** Sixteen ASCII
+scenes move to the beat of your own songs, or of whatever you play in Spotify, YouTube
+Music and other apps.
 
-![asciiamp playing demo songs with the Train, Jellyfish, City and Vinyl visualizers](demo.gif)
+![asciiamp playing demo songs in four color themes: a lofi girl with headphones, a cherry tree in bloom, a steam train at night and a jellyfish](demo.gif)
 
-**[Download for Windows](../../releases/latest)**
+**[Download for Windows](../../releases/latest)**: one file, no installation, no Python.
+On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android).
 
-On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android)
+- **Sixteen visualizers**: a lofi girl who nods to the beat, a train, jellyfish, falling
+  cherry blossom, a spinning record, a night city and [more](#the-visualizer)
+- **Works with Spotify and other apps** too, with the
+  [separate visualizer](#the-visualizer-for-other-apps): nothing to connect, no sign-in
+- **Lyrics** that follow the song
+- **Playlists**, search, media keys, and a shuffle that keeps songs by one artist apart
+- **Even loudness**, so that you don't have to reach for the volume
+- **Ten color themes**, and every color can be your own
+- **Song search and download** with yt-dlp, without leaving the player
+- **No ads, no accounts, no tracking**, and all the code is here
+
+If you like it, a star helps other people find it.
 
 > [!IMPORTANT]
 > **To download songs in the app, install ffmpeg first.** The app gets yt-dlp by
@@ -306,6 +319,8 @@ and going left there goes back one.
 It ignores the volume setting and adjusts itself to quiet and loud songs.
 
 ## The visualizer for other apps
+
+![A girl with headphones, drawn in text, nods by her window while a cat sleeps](visualizer.gif)
 
 `asciiamp-visualizer.exe` is the visualizer on its own, in a window of its own. It
 follows whatever this computer plays: Spotify, YouTube Music in a browser, a game.
