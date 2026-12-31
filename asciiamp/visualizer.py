@@ -19,6 +19,20 @@ MODES = (
     "fireworks", "train", "city", "vinyl", "jellyfish", "sakura", "lanterns", "lofi",
 )
 BAR_MODES = ("bars", "mirror")  # these can be drawn in other bar styles
+DRAWN_MODES = ("train", "city", "sakura", "lanterns", "lofi")  # made of characters
+# The others can also be made of dots, 2 by 4 in every character. For these it says
+# which characters stand for less light, from dark to bright; all others are fully lit.
+FINE_MODES = {
+    "waveform": b" -",
+    "stars": b"",
+    "donut": b" .,-~:;=!*#$@",
+    "horizon": b" :",
+    "galaxy": b" .:+*#@",
+    "helix": b" :.",
+    "fireworks": b" .:+*#@",
+    "vinyl": b" .:-=+*#%@",
+    "jellyfish": b" .:-=+*#%@",
+}
 
 # Palette: 0 is dim, 1..STEPS run from the low over the middle to the high color,
 # then a highlight.
@@ -46,7 +60,7 @@ SHADES = np.frombuffer(b" .:-=+*#%@", np.uint8)
 
 
 class Frame(NamedTuple):
-    chars: np.ndarray  # uint8, shape (height, width)
+    chars: np.ndarray  # shape (height, width); uint8 for ASCII, uint32 for dots
     colors: np.ndarray  # uint8, same shape
 
     def runs(self, row: int) -> list[tuple[str, int]]:
@@ -56,7 +70,7 @@ class Frame(NamedTuple):
         last_solid = np.where(chars != SPACE, np.arange(len(chars)), 0)
         colors = colors[np.maximum.accumulate(last_solid)]
         cuts = [0, *(np.flatnonzero(np.diff(colors)) + 1).tolist(), len(chars)]
-        text = chars.tobytes().decode("ascii")
+        text = chars.tobytes().decode("ascii" if chars.dtype == np.uint8 else "utf-32-le")
         return [(text[a:b], int(colors[a])) for a, b in zip(cuts, cuts[1:])]
 
 
@@ -64,6 +78,32 @@ def blank(width: int, height: int) -> Frame:
     return Frame(
         np.full((height, width), SPACE, np.uint8), np.zeros((height, width), np.uint8)
     )
+
+
+# Even brightness becomes evenly spread dots (ordered dithering). The pattern stands
+# still, so it does not flicker.
+_ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+_BITS = np.array([[1, 8], [2, 16], [4, 32], [64, 128]], np.uint32)  # as Unicode has them
+
+
+@lru_cache(maxsize=len(FINE_MODES))
+def _brightness(ramp: bytes) -> np.ndarray:
+    """How bright every character is, 0..1. What is there at all is never quite dark."""
+    light = np.ones(256)
+    light[SPACE] = 0
+    if len(ramp) > 1:
+        light[list(ramp[1:])] = np.linspace(0.13, 1, len(ramp) - 1) if len(ramp) > 3 else 0.3
+    return light
+
+
+def dots(frame: Frame, ramp: bytes) -> Frame:
+    """A picture made of dots, from one with 2 by 4 characters for each of its own."""
+    height, width = frame.chars.shape[0] // 4, frame.chars.shape[1] // 2
+    order = np.tile((_ORDER + 0.5) / 16, (height, width // 2 + 1))[:, : 2 * width]
+    lit = (_brightness(ramp)[frame.chars] > order).reshape(height, 4, width, 2)
+    chars = (lit * _BITS[:, None]).sum(axis=(1, 3), dtype=np.uint32)
+    colors = (lit * frame.colors.reshape(lit.shape)).max(axis=(1, 3))
+    return Frame(np.where(chars, chars + 0x2800, SPACE).astype("<u4"), colors)
 
 
 def window_size(rate: int) -> int:
@@ -141,6 +181,22 @@ def row_colors(height: int) -> np.ndarray:
     return (1 + np.round(up * (STEPS - 1))).astype(np.uint8)
 
 
+class Picture:
+    """What the pictures that can be made of dots have in common."""
+
+    fine = False  # whether 2 by 4 points make one character
+
+    @property
+    def tall(self) -> float:
+        """How many times higher than wide a point is."""
+        return 1.0 if self.fine else 2.0
+
+    @property
+    def down(self) -> int:
+        """Points for every row of characters."""
+        return 4 if self.fine else 1
+
+
 class Bars:
     MAX_BANDS = 48
 
@@ -189,7 +245,7 @@ class Bars:
         return frame
 
 
-class Waveform:
+class Waveform(Picture):
     SECONDS = 0.03
 
     def __init__(self) -> None:
@@ -229,6 +285,10 @@ class Waveform:
         frame.chars[stroke] = ord("|")
         frame.chars[rows, np.arange(width)] = ord("*")
         solid = stroke | (y == rows)
+        if self.fine:  # a single line of dots is too thin
+            solid[1:] |= solid[:-1].copy()
+            solid[:, 1:] |= solid[:, :-1].copy()
+            frame.chars[solid] = ord("*")
         frame.colors[solid] = shade[solid]
         return frame
 
@@ -240,7 +300,7 @@ class Mirror(Bars):
         return np.abs(2 * np.arange(count) - (count - 1)) // 2
 
 
-class Stars:
+class Stars(Picture):
     """Flying through space. The music is the engine, and silence stops it."""
 
     def __init__(self) -> None:
@@ -254,7 +314,7 @@ class Stars:
         return stars
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
-        count = int(np.clip(width * height / 9, 4, 400))
+        count = int(np.clip(width * height / (40 if self.fine else 9), 4, 600 if self.fine else 400))
         if len(self._stars) != count:
             self._stars = self._new(count)
         self.spectrum.update(samples, rate, 32, dt)
@@ -278,11 +338,16 @@ class Stars:
         looks = np.frombuffer(b"..:+*#@", np.uint8)
         frame.chars[row, column] = looks[np.clip(near * 7.5, 0, 6).astype(int)]
         colors = 1 + np.clip(near * 1.2, 0, 1) * (STEPS - 1)
-        frame.colors[row, column] = np.where(near < 0.15, DIM_COLOR, colors)
+        colors = np.where(near < 0.15, DIM_COLOR, colors)
+        frame.colors[row, column] = colors
+        if self.fine:  # the nearer, the larger
+            for down, right, least in ((0, 1, 0.5), (1, 0, 0.6), (1, 1, 0.6), (0, 2, 0.8), (1, 2, 0.8)):
+                large = near > least
+                put(frame, row[large] + down, column[large] + right, ord("#"), colors[large])
         return frame
 
 
-class Donut:
+class Donut(Picture):
     """A donut in 3D. The bass spins it, and it bulges where the music is loud."""
 
     LIGHT = np.frombuffer(b".,-~:;=!*#$@", np.uint8)  # from dark to bright
@@ -300,9 +365,9 @@ class Donut:
         self._tilt += dt * (0.6 * loud + 1.6 * bass**2)
         self._roll += dt * (0.5 * loud + 0.5 * bass)
 
-        size = min(height / 2, width / 4.8)  # in rows; a row is as high as two columns
-        around = np.linspace(0, 2 * np.pi, int(np.clip(16 * size, 40, 240)), False)
-        tube = np.linspace(0, 2 * np.pi, int(np.clip(9 * size, 24, 120)), False)[:, None]
+        size = min(height / 2, width / (2.4 * self.tall))  # in rows
+        around = np.linspace(0, 2 * np.pi, int(np.clip((8 if self.fine else 16) * size, 40, 480 if self.fine else 240)), False)
+        tube = np.linspace(0, 2 * np.pi, int(np.clip((3 if self.fine else 9) * size, 24, 160 if self.fine else 120)), False)[:, None]
         # Bass on one side of the ring, treble on the other.
         place = np.abs(np.pi - around) / np.pi * (self.BANDS - 1)
         level = np.interp(place, np.arange(self.BANDS), levels[::-1])
@@ -324,7 +389,7 @@ class Donut:
         light = np.array([0.35, 0.65, -0.67]) @ turn @ facing.reshape(3, -1)
 
         zoom = size * self.DISTANCE / 1.5 / (self.DISTANCE + z)
-        column = np.round((width - 1) / 2 + 2.2 * x * zoom).astype(int)
+        column = np.round((width - 1) / 2 + 1.1 * self.tall * x * zoom).astype(int)
         row = np.round((height - 1) / 2 - y * zoom).astype(int)
         inside = (column >= 0) & (column < width) & (row >= 0) & (row < height)
         order = np.flatnonzero(inside)
@@ -338,7 +403,7 @@ class Donut:
         return frame
 
 
-class Horizon:
+class Horizon(Picture):
     """A drive towards a sun that beats, between mountains made of the music."""
 
     BANDS = 32
@@ -354,7 +419,7 @@ class Horizon:
         self._driven += dt * (2.0 * loud + 2.5 * bass)
 
         frame = blank(width, height)
-        horizon = int(height * 0.62)  # the first row of the ground
+        horizon = int(height * 0.62) // self.down * self.down  # the first row of the ground
         self._draw_sun(frame, horizon, bass)
         self._draw_mountains(frame, horizon, levels)
         self._draw_ground(frame, horizon)
@@ -363,11 +428,11 @@ class Horizon:
     def _draw_sun(self, frame: Frame, horizon: int, bass: float) -> None:
         width = frame.chars.shape[1]
         size = max(1.0, horizon * (0.74 + 0.26 * bass))
-        across = (np.arange(width) - (width - 1) / 2) / 2.1
+        across = (np.arange(width) - (width - 1) / 2) / (1.05 * self.tall)
         up = horizon - 0.5 - np.arange(horizon)[:, None]
         disc = np.hypot(across, up) < size
         # Dark stripes sink through the lower half.
-        stripe = (up + self._driven * 1.5) % 3 < 1
+        stripe = (up / self.down + self._driven * 1.5) % 3 < 1
         disc &= ~(stripe & (up < size * 0.55))
         color = STEPS - np.clip(up / size, 0, 1) * (STEPS * 0.55)
         frame.chars[:horizon][disc] = ord("#")
@@ -410,12 +475,19 @@ class Horizon:
         gap = max(6.0, width / 9)  # between the lines, at the bottom
         for row in range(deep):
             near = (row + 0.6) / deep  # 0 at the horizon, 1 at the viewer
-            line = x / (gap * (0.12 + 0.88 * near) * 1.6)
+            apart = gap * (0.12 + 0.88 * near) * 1.6
+            line = x / apart
             nearest = np.round(line)
-            on = np.abs(line - nearest) * gap * (0.12 + 0.88 * near) * 1.6 <= 0.5
+            wide = 0.5
+            if self.fine:  # slanted lines reach the next row; where they crowd, there are none
+                slant = np.abs(nearest) * gap * 0.7 / deep
+                wide = np.where(slant < 0.2 * apart, np.maximum(slant, 0.5), -1)
+            on = np.abs(line - nearest) * gap * (0.12 + 0.88 * near) * 1.6 <= wide
             # Lines across the road, closer together far away, coming nearer.
             far, close = 1.6 / near, 1.6 / (near + 1 / deep)
             crossed = np.floor(far + self._driven) > np.floor(close + self._driven)
+            if self.fine:  # so far away the lines would run together
+                crossed &= far - close < 0.3
             at = frame.chars[horizon + row], frame.colors[horizon + row]
             if crossed or row == 0:
                 at[0][:] = ord("_")
@@ -425,7 +497,7 @@ class Horizon:
             at[1][on] = 1 + near * (STEPS // 3)
 
 
-class Galaxy:
+class Galaxy(Picture):
     """A spiral of stars. Bass lights up the core, treble the outer arms."""
 
     ARMS = 2
@@ -451,7 +523,7 @@ class Galaxy:
         )
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
-        self._prepare(int(np.clip(width * height * 0.8, 20, 2500)))
+        self._prepare(int(np.clip(width * height * 0.8, 20, 7000 if self.fine else 2500)))
         self.spectrum.update(samples, rate, 32, dt)
         levels = self.spectrum.levels
         bass, loud = float(levels[:6].mean()), float(levels.mean())
@@ -484,7 +556,7 @@ class Galaxy:
         return Frame(chars, colors)
 
 
-class Helix:
+class Helix(Picture):
     """A turning double helix. Each part is as wide as its pitch is loud."""
 
     def __init__(self) -> None:
@@ -503,7 +575,7 @@ class Helix:
         smooth = np.ones(7) / 7
         level = np.convolve(np.pad(level, 3, mode="edge"), smooth, mode="valid")
         reach = (height - 1) / 2 * (0.35 + 0.65 * level)
-        angle = x * np.pi / max(6.0, height * 1.9) + self._turn
+        angle = x * np.pi / max(6.0, height * 0.95 * self.tall) + self._turn
         center = (height - 1) / 2
         rows = np.stack([center + np.sin(angle) * reach, center - np.sin(angle) * reach])
         near = np.stack([np.cos(angle), -np.cos(angle)])
@@ -511,7 +583,7 @@ class Helix:
         frame = blank(width, height)
         y = np.arange(height)[:, None]
         low, high = np.sort(rows, axis=0)
-        rung = (y > low) & (y < high) & (x % 4 == int(width // 2) % 4)
+        rung = (y > low) & (y < high) & (x // (self.down // 2 or 1) % 4 == int(width // 2) % 4)
         frame.chars[rung] = np.where(y < center, ord("|"), ord(":")).repeat(width, 1)[rung]
         frame.colors[rung] = np.where(
             level > 0.6, 1 + level * (STEPS - 1), DIM_COLOR
@@ -523,7 +595,7 @@ class Helix:
             row, light = rows[strand, x], shade[strand, x]
             before = np.concatenate([row[:1], row[:-1]])
             # Tall enough to join its neighbour, and thicker in front.
-            grow = 0.35 + 0.45 * light
+            grow = (0.35 + 0.45 * light) * (0.6 * self.down if self.fine else 1)
             top, bottom = np.minimum(row, before) - grow, np.maximum(row, before) + grow
             solid = (y >= top) & (y <= bottom)
             solid[np.clip(np.round(row), 0, height - 1).astype(int), x] = True
@@ -535,7 +607,7 @@ class Helix:
         return frame
 
 
-class Fireworks:
+class Fireworks(Picture):
     """One for every beat, smaller ones for the drums in between, over a city."""
 
     MOST = 1200  # sparks at the same time
@@ -564,7 +636,7 @@ class Fireworks:
         else:  # another drum
             x = rng.uniform(0.1, 0.9)
             count, reach, life = int(18 + 20 * power), 0.7 + 0.5 * power, (0.35, 0.7)
-        x *= width / 2
+        x *= width / self.tall
         y = rng.uniform(0.08, 0.6) * height if glitter else rng.uniform(0.2, 0.48) * height
         around = rng.uniform(0, 2 * np.pi, count)
         if not beat or self._beats % 4 == 0:  # a ring
@@ -594,14 +666,14 @@ class Fireworks:
 
         sparks = self._sparks
         self._glow *= np.exp(-dt / 0.13)
-        parts = max(1, round(dt * 90))  # small steps, so that trails have no gaps
+        parts = max(1, round(dt * (180 if self.fine else 90)))  # small steps, so that trails have no gaps
         for _ in range(parts if len(sparks) else 0):
             sparks[:, 2:4] *= np.exp(-dt / parts * 4.5)
             sparks[:, 3] += height * 0.35 * dt / parts
             sparks[:, :2] += sparks[:, 2:4] * dt / parts
             sparks[:, 4] += dt / parts
             left = np.clip(1 - sparks[:, 4] / sparks[:, 5], 0, 1)
-            column = np.round(sparks[:, 0] * 2).astype(int)
+            column = np.round(sparks[:, 0] * self.tall).astype(int)
             row = np.round(sparks[:, 1]).astype(int)
             seen = (column >= 0) & (column < width) & (row >= 0) & (row < height)
             seen &= left > 0
@@ -622,20 +694,21 @@ class Fireworks:
 
     def _draw_skyline(self, chars, colors, levels: np.ndarray) -> None:
         height, width = chars.shape
-        house = np.arange(width) // 4
+        across = np.arange(width) // (2 if self.fine else 1)
+        house = across // 4
         place = (house * 7 % 32).astype(int)  # neighbours differ, as in a city
         tall = (0.4 + levels[place]) * height * 0.2
         up = np.arange(height)[::-1, None]
-        wall = np.arange(width) % 4 != 3
+        wall = across % 4 != 3
         solid = (up < np.floor(tall)) & wall
         chars[solid] = ord("|")
         colors[solid] = DIM_COLOR
         ground = (up == 0) & ~solid
         chars[ground] = ord("_")
         colors[ground] = DIM_COLOR
-        window = solid & (up % 2 == 0) & (np.arange(width) % 4 == 1)
+        window = solid & (up // self.down % 2 == 0) & (across % 4 == 1)
         lit = self._flash > 0.25
-        chars[window] = ord("#") if lit else ord("o")
+        chars[window] = ord("#") if lit else SPACE if self.fine else ord("o")
         colors[window] = HIGHLIGHT if lit else DIM_COLOR
 
 
@@ -946,7 +1019,7 @@ class City:
         return frame
 
 
-class Vinyl:
+class Vinyl(Picture):
     """A record. The needle cuts the music into it, bass near the label."""
 
     BANDS = 24
@@ -973,10 +1046,10 @@ class Vinyl:
         if any(hit.kind == "beat" for hit in self._rhythm.update(samples, rate, dt)):
             self._nod = 1.0
 
-        size = max(0.5, min(height / 2, width / 5.4))  # in rows
+        size = max(0.5, min(height / 2, width / (2.7 * self.tall)))  # in rows
         middle, center = (height - 1) / 2, (width - 1) / 2 - size * 0.35
         y = np.arange(height)[:, None] - middle
-        x = (np.arange(width) - center) / 2.1
+        x = (np.arange(width) - center) / (1.05 * self.tall)
         far = np.hypot(x, y) / size
         slot = np.arctan2(y, x) / (2 * np.pi) * self.SLOTS
         # The needle stands still at slot 0 while the record passes under it.
@@ -1003,14 +1076,21 @@ class Vinyl:
         needle = 0.0, (0.72 - 0.12 * self._nod) * size
         way = np.linspace(0, 1, 2 * height + 2)
         row = middle + base[0] + (needle[0] - base[0]) * way
-        column = center + 2.1 * (base[1] + (needle[1] - base[1]) * way)
+        column = center + 1.05 * self.tall * (base[1] + (needle[1] - base[1]) * way)
         put(frame, row, column, ord("/"), HIGHLIGHT)
+        if self.fine:
+            blob = np.arange(-2, 3)
+            for near in blob:  # a thicker arm, its base and the needle
+                put(frame, row, column + near / 2, ord("/"), HIGHLIGHT)
+                put(frame, row[0] + near, column[0] + 1.5 * blob, ord("/"), HIGHLIGHT)
+                put(frame, row[-1] + near / 2, column[-1] + blob, ord("/"), HIGHLIGHT)
+            return frame
         put(frame, row[0], column[0] + np.arange(-1, 2), np.frombuffer(b"(@)", np.uint8), HIGHLIGHT)
         put(frame, row[-1], column[-1] + np.arange(-1, 1), ord("#"), HIGHLIGHT)
         return frame
 
 
-class Jellyfish:
+class Jellyfish(Picture):
     """They swim with the beat, and every tentacle waves to its own pitch."""
 
     ARMS = 7
@@ -1038,11 +1118,11 @@ class Jellyfish:
         self._swum += dt * (0.10 * loud + 0.25 * bass**2)
 
         frame = blank(width, height)
-        count = int(np.clip(width * height / 45, 1, self._specks.shape[1]))
+        count = int(np.clip(width * height / (45 * self.down * 2 / self.tall), 1, self._specks.shape[1]))
         x, y = self._specks[:, :count]
         put(frame, (y + self._swum) % 1 * height - 0.5, x * width - 0.5,
             np.where(np.arange(count) % 5, ord("."), ord("o")), DIM_COLOR)
-        if width > 5 * height:  # room for two smaller ones, further away
+        if width > 2.5 * self.tall * height:  # room for two smaller ones, further away
             for side, share in ((-0.33, 0.62), (0.33, 0.5)):
                 self._draw_one(frame, (0.5 + side) * width, share, levels, 2 * side)
         self._draw_one(frame, (width - 1) / 2, 1.0, levels, 0.0)
@@ -1050,7 +1130,7 @@ class Jellyfish:
 
     def _draw_one(self, frame, center, share: float, levels, late: float) -> None:
         height, width = frame.chars.shape
-        size = max(1.0, min(height * 0.42, width / 5) * share)  # height of the bell
+        size = max(1.0, min(height * 0.42, width / (2.5 * self.tall)) * share)  # height of the bell
         # On the beat it closes, which pushes it up.
         wide = size * (1.25 - 0.3 * self._pulse)
         center = center + np.sin(self._wave * 0.2 + late * 5) * size * 0.5
@@ -1063,9 +1143,9 @@ class Jellyfish:
         arm = np.arange(self.ARMS)
         level = levels[: self.ARMS * 4].reshape(self.ARMS, 4).mean(axis=1)
         side = (arm - (self.ARMS - 1) / 2) / (self.ARMS / 2)
-        swing = (0.12 + 0.55 * level) * size * reach**0.7
-        column = center + 2.1 * side * wide * 0.85 * (1 - 0.25 * reach)
-        column = column + np.sin(self._wave - down * 0.9 + arm * 1.3) * swing
+        swing = (0.12 + 0.55 * level) * self.tall / 2 * size * reach**0.7
+        column = center + 1.05 * self.tall * side * wide * 0.85 * (1 - 0.25 * reach)
+        column = column + np.sin(self._wave - down / self.down * 0.9 + arm * 1.3) * swing
         slope = np.gradient(column, axis=0)
         mark = np.select([slope > 0.35, slope < -0.35], [ord("\\"), ord("/")], ord("|"))
         color = np.where(level > 0.05, 1 + level * (STEPS - 1), DIM_COLOR)
@@ -1074,18 +1154,19 @@ class Jellyfish:
         put(frame, row, column, mark, color)
 
         y = rim - np.arange(height)[:, None]
-        x = (np.arange(width) - center) / 2.1
+        x = (np.arange(width) - center) / (1.05 * self.tall)
         out = np.hypot(x / wide, np.maximum(y, 0) / size)
         bell = (out <= 1) & (y > -0.5)
         glow = np.clip(0.25 + 0.75 * out**3 + 0.5 * self._pulse * (1 - out), 0, 1)
         light = np.clip(glow * (0.45 + 0.75 * loud), 0, 0.999)
         frame.chars[bell] = SHADES[1:][(light * (len(SHADES) - 1)).astype(int)][bell]
         frame.colors[bell] = (1 + np.clip(0.3 * out + loud, 0, 1) * (STEPS - 1))[bell]
-        hem = bell & (y <= 0.5)
+        hem = bell & (y <= 0.5 * self.down)
         frame.chars[hem] = np.where(np.arange(width) % 2, ord("~"), ord("-"))[None].repeat(height, 0)[hem]
         spot = bell & (out < 0.75) & ~hem
-        spot &= (np.round(x * 2).astype(int) % 5 == 0) & (np.round(y).astype(int) % 2 == 0)
-        frame.chars[spot] = ord("*")
+        spot &= (np.round(x * 2 / self.down).astype(int) % 5 == 0)
+        spot &= np.round(y / self.down).astype(int) % (3 if self.fine else 2) == 0
+        frame.chars[spot] = ord("@" if self.fine else "*")
         frame.colors[spot] = HIGHLIGHT
 
 
@@ -1468,6 +1549,7 @@ class Visualizer:
 
     def __init__(self, live: bool = False) -> None:
         self.mode = MODES[0]
+        self.fine = False  # made of dots, where that is possible
         kinds = (
             Bars, Waveform, Mirror, Stars, Donut, Horizon, Galaxy, Helix, Fireworks,
             Train, City, Vinyl, Jellyfish, Sakura, Lanterns, Lofi,
@@ -1480,4 +1562,11 @@ class Visualizer:
                 rhythm.lead = self.LEAD
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
-        return self._modes[self.mode].draw(samples, rate, width, height, dt)
+        picture = self._modes[self.mode]
+        if self.mode not in FINE_MODES:
+            return picture.draw(samples, rate, width, height, dt)
+        picture.fine = self.fine
+        if not self.fine:
+            return picture.draw(samples, rate, width, height, dt)
+        frame = picture.draw(samples, rate, 2 * width, 4 * height, dt)
+        return dots(frame, FINE_MODES[self.mode])

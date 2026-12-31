@@ -348,4 +348,4 @@ async def test_visualizer_takes_on_new_colors_while_asleep(app, player):
         app.look.options["theme"] = "paper"
         app.look_changed()
         await pilot.pause()
-        assert view._painted == [view.rich_style + style for style in view._styles]
+        assert view._painted[0] == [view.rich_style + style for style in view._styles]

@@ -546,13 +546,13 @@ class LookList(Widget):
             quiet = f"{readable(look['dim'], behind)} on {behind}"
             label = COLORS.get(name, name)
             line = Text(no_wrap=True, end="")
-            line.append(f"{'>' if here else ' '} {label}".ljust(self.LABEL), plain)
-            line.append("< " if here else "  ", quiet)
+            line.append(f"{look.symbol('row') if here else ' '} {label}".ljust(self.LABEL), plain)
+            line.append(look.symbol("less") + " " if here else "  ", quiet)
             if name in COLORS:
                 line.append("    ", f"on {look[name]}")
                 line.append(" ", plain)
             line.append(look[name], plain)
-            line.append(" >" if here else "  ", quiet)
+            line.append(" " + look.symbol("more") if here else "  ", quiet)
             if look.changed(name) and name not in OPTIONS:
                 line.append(" yours", quiet)
             line.truncate(width)

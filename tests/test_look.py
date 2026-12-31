@@ -1,14 +1,16 @@
 """Themes, own colors, layout choices, and remembering them."""
 
 import pytest
+from rich.cells import cell_len
 
 from asciiamp import folders, settings, ui
 from asciiamp.library import scan
 from asciiamp.look import (
-    COLORS, OPTIONS, ROWS, THEMES, Look, contrast, parse_color, readable,
+    COLORS, OPTIONS, ROWS, SYMBOLS, THEMES, Look, contrast, parse_color, readable,
 )
 from asciiamp.player import Player
 from asciiamp.ui import AsciiAmp, CustomizeScreen, VisualizerView
+from asciiamp.visualizer import FINE_MODES, MODES
 from test_ui import screen_text, settle
 
 
@@ -85,7 +87,10 @@ def test_going_through_all_choices_comes_back(name):
     assert len(set(seen)) == len(seen) >= 2
     look.step(name, -1)
     look.step(name, 1)
-    assert look[name] == first and look.dump() == Look().dump()
+    assert look[name] == first
+    if name == "detail":  # it needs unicode, which stays on
+        look.reset("characters")
+    assert look.dump() == Look().dump()
 
 
 def test_the_look_survives_saving():
@@ -270,3 +275,72 @@ async def test_failing_to_save_is_mentioned(app, monkeypatch):
         await pilot.press("c", "right", "escape")
         await settle(pilot)
         assert "could not be saved" in screen_text(app) and app.look.theme == "ocean"
+
+
+def test_choices_that_belong_together():
+    look = Look()
+    look.step("detail", 1)
+    assert look.fine and look.unicode
+    assert look["bar style"] == "blocks" and look["frames"] == "round"
+    look.step("characters", 1)
+    assert look.dump() == Look().dump()  # all of it is plain ASCII again
+    look.options["bar style"], look.options["frames"] = "*", "double"
+    look.step("characters", 1)
+    assert look["bar style"] == "*" and look["frames"] == "double"  # these were chosen
+    look.reset("characters")
+    assert not look.unicode and look["bar style"] == "*" and look["frames"] == "ascii"
+    old = Look.load({"theme": "ocean", "frames": "round"})  # saved by an older version
+    assert old["frames"] == "round" and not old.unicode
+    assert not Look.load({"characters": "ascii", "detail": "high"}).fine
+
+
+def test_symbols_are_equally_wide():
+    plain, nice = SYMBOLS["ascii"], SYMBOLS["unicode"]
+    assert plain.keys() == nice.keys() and "".join(plain.values()).isascii()
+    for name in plain.keys() - {"seek"}:
+        assert cell_len(plain[name]) == cell_len(nice[name]) == len(nice[name])
+
+
+async def test_detail_shows_at_once_while_paused(app, player):
+    app.look.options["visualizer"] = "vinyl"
+    async with app.run_test(size=(80, 30)) as pilot:
+        view = app.query_one(VisualizerView)
+        if player.engine.playing:
+            player.toggle()
+        view.advance()
+        for detail, dotted in (("high", True), ("classic", False)):
+            view._awake -= 60  # it has come to rest long ago
+            app.look._choose("detail", detail)
+            app.look_changed()
+            view.advance()
+            await settle(pilot)
+            assert (view._frame.chars.max() > 0x2800) == dotted
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("detail", OPTIONS["detail"])
+async def test_every_picture_in_unicode(app, player, mode, detail):
+    app.look.options["visualizer"] = mode
+    async with app.run_test(size=(80, 30)) as pilot:
+        ascii_screen = screen_text(app)
+        assert ascii_screen.isascii()
+        app.look._choose("characters", "unicode")
+        app.look._choose("detail", detail)
+        app.look_changed()
+        view = app.query_one(VisualizerView)
+        for _ in range(10):
+            player.engine.pull(1470)
+            view._last -= 0.05
+            view.advance()
+        for size in [(80, 30), (30, 12), (120, 40)]:
+            await pilot.resize_terminal(*size)
+            await settle(pilot)
+            lines = screen_text(app).splitlines()
+            assert {cell_len(line) for line in lines} == {size[0]}
+        picture = "".join(s.text for y in range(view.size.height) for s in view.render_line(y))
+        is_dots = any("\u2800" < c <= "\u28ff" for c in picture)
+        assert is_dots == (detail == "high" and mode in FINE_MODES)
+        app.look._choose("characters", "ascii")
+        app.look_changed()
+        await settle(pilot)
+        assert screen_text(app).isascii()

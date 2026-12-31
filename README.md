@@ -17,6 +17,8 @@ On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android)
 - **Playlists**, search, media keys, and a shuffle that keeps songs by one artist apart
 - **Even loudness**, so that you don't have to reach for the volume
 - **Ten color themes**, and every color can be your own
+- **Plain ASCII or high detail**: [your choice](#customizing), with fading colors and
+  pictures made of tiny dots
 - **Song search and download** with yt-dlp, without leaving the player
 - **No ads, no accounts, no tracking**, and all the code is here
 
@@ -225,6 +227,13 @@ Press `c`. The player stays visible and shows every change at once.
   type one, such as `orange`, `light blue` or `#ff8800`; `Delete` brings back
   the original. Your colors stay with the theme you made them in, so trying
   another theme does not lose them. `Delete` on the theme row removes them.
+- **Characters**: `ascii`, or `unicode` for real symbols, thin lines and solid
+  bars. Going back to `ascii` makes everything plain again. Song titles always
+  keep their own letters.
+- **Detail**: `classic`, or `high` for fading colors and much finer visualizers,
+  made of tiny dots. The hand-drawn ones (train, city, sakura, lanterns, lofi)
+  keep their characters and get a sky that glows. It turns unicode on, and needs
+  a terminal that can show these characters, such as Windows Terminal.
 - **Layout**: which visualizer is shown, or none; its size; what the bars are
   made of; the style of the frames; the banner on or off. The banner and the
   visualizer still make way when the window is too small for them.

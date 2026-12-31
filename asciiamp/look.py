@@ -63,6 +63,8 @@ DEEP = [
 OPTIONS = {
     "visualizer": [*MODES, "off"],
     "visual size": ["medium", "large", "small"],
+    "characters": ["ascii", "unicode"],
+    "detail": ["classic", "high"],
     "bar style": ["#", "=", "|", "*", "+", "o", ":", "blocks"],
     "frames": ["ascii", "round", "solid", "heavy", "double", "dashed", "blank"],
     "banner": ["on", "off"],
@@ -70,8 +72,25 @@ OPTIONS = {
 
 ROWS = ["theme", *COLORS, *OPTIONS]  # everything that can be customized
 
+# What the player is drawn with. All of these are one column wide.
+SYMBOLS = {
+    "ascii": {
+        "playing": "|>", "paused": "||", "stopped": "[]", "left": "[", "right": "]",
+        "head": ">", "rest": "-", "row": ">", "broken": "x", "track": ":",
+        "seek": "<-/->", "less": "<", "more": ">",
+    },
+    "unicode": {
+        "playing": "\u25ba ", "paused": "\u258c\u258c", "stopped": "\u25a0 ", "left": " ", "right": " ",
+        "head": "\u25cf", "rest": "\u2500", "row": "\u25ba", "broken": "\u00d7", "track": "\u2502",
+        "seek": "\u2190/\u2192", "less": "\u25c4", "more": "\u25ba",
+    },
+}  # fmt: skip
+
 # The unfinished top of a bar, for the style made of solid blocks.
 _BLOCKS = str.maketrans("#.:-=+*", "\u2588\u2581\u2582\u2583\u2584\u2585\u2586")
+
+# Connected lines, for the pictures drawn with characters.
+_LINES = str.maketrans("|-=_", "\u2502\u2500\u2550\u2581")
 
 
 def parse_color(text: str) -> str | None:
@@ -165,12 +184,30 @@ class Look:
             return self.options[name] != OPTIONS[name][0]
         return name in own
 
+    def _choose(self, name: str, value: str) -> None:
+        """Set an option, and those that would contradict it."""
+        options = self.options
+        options[name] = value
+        if (name, value) == ("detail", "high") and options["characters"] == "ascii":
+            self._choose("characters", "unicode")
+        elif (name, value) == ("characters", "unicode"):
+            if options["bar style"] == "#":
+                options["bar style"] = "blocks"
+            if options["frames"] == "ascii":
+                options["frames"] = "round"
+        elif name == "characters":
+            options["detail"] = "classic"
+            if options["bar style"] == "blocks":
+                options["bar style"] = "#"
+            if options["frames"] != "blank":
+                options["frames"] = "ascii"
+
     def reset(self, name: str) -> None:
         """Back to the original. For the theme: all of its colors."""
         if name == "theme":
             self.changes.pop(self.theme, None)
         elif name in OPTIONS:
-            self.options[name] = OPTIONS[name][0]
+            self._choose(name, OPTIONS[name][0])
         else:
             self.set_color(name, THEMES[self.theme][name])
 
@@ -189,7 +226,7 @@ class Look:
         if name == "theme":
             self.theme = new
         elif name in OPTIONS:
-            self.options[name] = new
+            self._choose(name, new)
         else:
             self.set_color(name, new)
 
@@ -201,11 +238,33 @@ class Look:
         style = self.options["bar style"]
         return "\u2588" if style == "blocks" else style
 
+    @property
+    def line(self) -> str:
+        """The same for the thin bars: how far the song is, and the volume."""
+        thin = self.unicode and self.options["bar style"] == "blocks"
+        return "\u2501" if thin else self.fill
+
+    @property
+    def unicode(self) -> bool:
+        return self.options["characters"] == "unicode"
+
+    @property
+    def fine(self) -> bool:
+        """Whether pictures are drawn with dots and fading colors."""
+        return self.unicode and self.options["detail"] == "high"
+
+    def symbol(self, name: str) -> str:
+        return SYMBOLS[self.options["characters"]][name]
+
     def draw_bar(self, text: str) -> str:
         """A piece of a visualizer bar, in the chosen style."""
         if self.options["bar style"] == "blocks":
             return text.translate(_BLOCKS)
         return text.replace("#", self.fill)
+
+    def draw_lines(self, text: str) -> str:
+        """A piece of a picture that is drawn with characters."""
+        return text.translate(_LINES) if self.unicode else text
 
     def css_variables(self) -> dict[str, str]:
         text, background = self["text"], self["background"]

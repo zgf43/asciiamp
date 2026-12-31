@@ -23,7 +23,9 @@ from .engine import AudioEngine
 from .library import Track, search_key
 from .lyrics import Lyrics, LyricsFinder
 from .player import Player
-from .visualizer import BAR_MODES, HIGHLIGHT, MODES, Frame, Visualizer, palette, window_size
+from .visualizer import (
+    BAR_MODES, DRAWN_MODES, HIGHLIGHT, MODES, Frame, Visualizer, palette, window_size,
+)  # fmt: skip
 
 FRAME_RATE = 30  # visualizer frames per second
 MESSAGE_SECONDS = 6
@@ -75,12 +77,22 @@ class NowPlaying(Widget):
             return 0
         return bar_head(engine.position / engine.duration, self._bar_width())
 
+    def _fill(self, text: Text, full: int, width: int) -> None:
+        """The full part of a bar. Its color fades from end to end in high detail."""
+        look = self.app.look
+        if not look.fine:
+            text.append(look.line * full, look["main"])
+            return
+        start, end = Color.parse(look["main"]), Color.parse(look["accent"])
+        for column in range(full):
+            text.append(look.line, start.blend(end, column / width).hex6)
+
     def render(self) -> Text:
         player, engine, width = self.player, self.player.engine, self.size.width
         track, look = player.loaded, self.app.look
-        icon = "[]" if track is None else "|>" if engine.playing else "||"
+        state = "stopped" if track is None else "playing" if engine.playing else "paused"
         text = Text(no_wrap=True, overflow="crop", end="")
-        text.append(icon + " ", look["accent"])
+        text.append(look.symbol(state) + " ", look["accent"])
         title = track.title if track else "(nothing playing)"
         text.append(fit(title, width - 3) + "\n", f"bold {look['text']}")
         text.append(fit("   " + (track.artist if track else ""), width) + "\n", look["dim"])
@@ -89,20 +101,20 @@ class NowPlaying(Widget):
         now = clock(engine.position if track else 0).rjust(len(total))
         bar, head = self._bar_width(), self._head()
         text.append(now + " ", look["text"])
-        text.append("[", look["dim"])
-        text.append(look.fill * head, look["main"])
-        text.append(">", f"bold {look['accent']}")
-        text.append("-" * (bar - head - 1), look["dim"])
-        text.append("]", look["dim"])
+        text.append(look.symbol("left"), look["dim"])
+        self._fill(text, head, bar)
+        text.append(look.symbol("head"), f"bold {look['accent']}")
+        text.append(look.symbol("rest") * (bar - head - 1), look["dim"])
+        text.append(look.symbol("right"), look["dim"])
         text.append(f" {total}\n", look["text"])
 
         percent = round(engine.volume * 100)
         if width >= 58:
             level = round(engine.volume * 10)
             text.append("volume ", look["dim"])
-            text.append("[", look["dim"])
-            text.append(look.fill * level, look["main"])
-            text.append("-" * (10 - level) + "]", look["dim"])
+            text.append(look.symbol("left"), look["dim"])
+            self._fill(text, level, 10)
+            text.append(look.symbol("rest") * (10 - level) + look.symbol("right"), look["dim"])
             text.append(f" {percent:3}%", look["text"])
         elif width >= 24:
             text.append("vol ", look["dim"])
@@ -130,7 +142,7 @@ class VisualizerView(Widget):
         self._frame: Frame | None = None
         self._last = self._awake = time.perf_counter()
         self._drawn_for: tuple | None = None
-        self._painted: list[Style] = []  # the styles on the background
+        self._painted: list[list[Style]] = []  # for every row, the styles on its background
 
     def apply_look(self) -> None:
         look = self.app.look
@@ -140,6 +152,7 @@ class VisualizerView(Widget):
         self._painted = []
         if look["visualizer"] in MODES:
             self.visualizer.mode = look["visualizer"]
+        self.visualizer.fine = look.fine
         self.border_title = self.visualizer.mode.upper()
 
     def on_mount(self) -> None:
@@ -153,7 +166,7 @@ class VisualizerView(Widget):
         width, height = self.size
         if not self.display or width < 1 or height < 1 or window_minimized():
             return
-        drawn_for = (width, height, self.visualizer.mode)
+        drawn_for = (width, height, self.visualizer.mode, self.visualizer.fine)
         if self.engine.playing or drawn_for != self._drawn_for:
             self._drawn_for, self._awake = drawn_for, now
         elif now - self._awake > SETTLE_SECONDS:
@@ -171,21 +184,34 @@ class VisualizerView(Widget):
         if rows:
             self.refresh(Region(0, rows[0], width, rows[-1] - rows[0] + 1))
 
+    def _paint(self, height: int) -> None:
+        """In high detail, drawn pictures get a sky that glows softly near the ground."""
+        look, base = self.app.look, self.rich_style
+        glow = look.fine and self.visualizer.mode in DRAWN_MODES
+        night, light = Color.parse(look["background"]), Color.parse(look["low"])
+        self._painted = []
+        for row in range(height):
+            sky = night.blend(light, 0.2 * (row / height) ** 1.5) if glow else None
+            under = base + Style(bgcolor=sky.hex6) if sky else base
+            self._painted.append([under + style for style in self._styles])
+
     def render_line(self, y: int) -> Strip:
         width, frame = self.size.width, self._frame
         if frame is None or y >= len(frame.chars):
             return Strip.blank(width, self.rich_style)
-        if not self._painted:
-            base = self.rich_style
-            self._painted = [base + style for style in self._styles]
-        pieces = frame.runs(y)
+        if len(self._painted) != len(frame.chars):
+            self._paint(len(frame.chars))
+        styles = self._painted[y]
+        pieces, look = frame.runs(y), self.app.look
         if self.visualizer.mode in BAR_MODES:
-            draw = self.app.look.draw_bar
+            draw = look.draw_bar
             pieces = [(t if c == HIGHLIGHT else draw(t), c) for t, c in pieces]
-        segments = [Segment(text, self._painted[color]) for text, color in pieces]
+        elif self.visualizer.mode in DRAWN_MODES:
+            pieces = [(look.draw_lines(t), c) for t, c in pieces]
+        segments = [Segment(text, styles[color]) for text, color in pieces]
         # Right after a resize the frame may still have the old width.
         strip = Strip(segments, frame.chars.shape[1])
-        return strip.adjust_cell_length(width, self._painted[0])
+        return strip.adjust_cell_length(width, styles[0])
 
 
 class TrackList(Widget):
@@ -330,7 +356,8 @@ class TrackList(Widget):
             return "  "
         thumb = max(1, page * page // total)
         start = round(self.top * (page - thumb) / (total - page))
-        return " " + self.app.look.fill if start <= y < start + thumb else " :"
+        look = self.app.look
+        return " " + (look.fill if start <= y < start + thumb else look.symbol("track"))
 
     def render_line(self, y: int) -> Strip:
         width, look = self.size.width, self.app.look
@@ -343,7 +370,9 @@ class TrackList(Widget):
             index = self.rows[row]
             track = self.player.tracks[index]
             playing = index == self.player.loaded_index
-            marker = "x" if track.error else ">" if playing else " "
+            marker = " "
+            if track.error or playing:
+                marker = look.symbol("broken" if track.error else "row")
             color = look["warning"] if track.error else look["accent"] if playing else look["text"]
             here = row == self.cursor
             style = Style(color=color, bold=playing, bgcolor=look["selected"] if here else None)
@@ -505,7 +534,8 @@ class StatusLine(Widget):
         if self.progress:
             return Text(fit(self.progress, width), look["main"], no_wrap=True)
         shown = [self.offer] if self.offer else []
-        for hint in self.HINTS:  # most important first; the rest if there is room
+        hints = [hint.replace("<-/->", look.symbol("seek")) for hint in self.HINTS]
+        for hint in hints:  # most important first; the rest if there is room
             if len("   ".join([*shown, hint])) <= width:
                 shown.append(hint)
         text = Text("   ".join(shown), look["dim"], no_wrap=True)

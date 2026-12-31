@@ -7,7 +7,8 @@ import soundfile as sf
 from asciiamp.engine import TAP_FRAMES
 from asciiamp.rhythm import Hit
 from asciiamp.visualizer import (
-    HIGHLIGHT, MODES, SPACE, Bars, Spectrum, Visualizer, Waveform, window_size,
+    FINE_MODES, HIGHLIGHT, MODES, SPACE, Bars, Spectrum, Visualizer, Waveform, blank, dots,
+    window_size,
 )
 
 DT = 1 / 30
@@ -93,6 +94,34 @@ def test_every_mode_fits_every_size_in_ascii(mode, size):
         for row in range(height):
             text = "".join(piece for piece, _ in frame.runs(row))
             assert text == frame.chars[row].tobytes().decode()
+
+
+@pytest.mark.parametrize("mode", FINE_MODES)
+@pytest.mark.parametrize("size", [(1, 1), (2, 1), (1, 9), (7, 3), (76, 7), (240, 60)])
+def test_dots_fit_every_size(mode, size):
+    width, height = size
+    visualizer = of(mode)
+    visualizer.fine = True
+    noise = np.random.default_rng(0).normal(size=4096).astype(np.float32)
+    for samples in (noise, noise * 0, tone(100), noise * 100):
+        frame = visualizer.draw(samples, 44100, width, height, DT)
+        assert frame.chars.shape == frame.colors.shape == (height, width)
+        shown = frame.chars[frame.chars != SPACE]
+        assert ((shown > 0x2800) & (shown <= 0x28FF)).all()
+        assert frame.colors.max() <= HIGHLIGHT
+        for row in range(height):
+            text = "".join(piece for piece, _ in frame.runs(row))
+            assert text == "".join(map(chr, frame.chars[row]))
+    visualizer.fine = False  # and back
+    assert visualizer.draw(noise, 44100, width, height, DT).chars.max() < 127
+
+
+def test_dots_are_where_the_picture_is():
+    frame = blank(4, 8)
+    for row, column in ((0, 0), (3, 1), (4, 2), (7, 3)):
+        frame.chars[row, column], frame.colors[row, column] = ord("#"), row + 1
+    packed = dots(frame, b"")
+    assert packed.runs(0) == [("\u2881 ", 4)] and packed.runs(1) == [(" ", 0), ("\u2881", 8)]
 
 
 def test_loud_bars_go_from_green_to_red():

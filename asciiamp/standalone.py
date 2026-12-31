@@ -87,7 +87,7 @@ class StandaloneVisualizer(App):
         Binding("q,Q,escape", "quit"),
         Binding("ctrl+c", "quit", priority=True),
     ]
-    look_rows = ["theme", *COLORS, "bar style", "frames"]
+    look_rows = ["theme", *COLORS, "characters", "detail", "bar style", "frames"]
 
     def __init__(self, listener: Listener, song: Song) -> None:
         saved = settings.read()
