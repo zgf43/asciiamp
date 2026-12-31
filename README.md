@@ -173,17 +173,18 @@ match and gives the keys back to the player.
 
 ## Updating
 
-When a new version is out, the app says so at the bottom of the window. Press `u`, then
-`y`: it downloads the new version, closes, and starts again with the same song. If you
+This works the same in the player and in the [visualizer for other
+apps](#the-visualizer-for-other-apps). When a new version is out, the app says so at the bottom of the window. Press `u`, then
+`y`: it downloads the new version, closes, and starts again; the player goes on with the same song. If you
 do nothing, you keep the version you have.
 
 - The app asks GitHub for the newest version each time it starts. Nothing about you or
   your music is sent, and nothing is downloaded until you press `y`.
 - The new file is used only if it matches the checksum of the release and runs on your
   PC. Otherwise your version stays.
-- This came with version 1.3.0. From an older one, download the app once more by hand.
-- `asciiamp-visualizer.exe` does not update itself, and neither does the player if you
-  run it with Python.
+- This came with version 1.3.0 of the player and 1.5.0 of the visualizer. From an older
+  one, download the app once more by hand.
+- Each app updates only itself. If you run them with Python, they do not.
 
 ## Carrying on
 
@@ -361,6 +362,7 @@ Start the music, then start it. There is nothing to connect and no sign-in.
 | `v`, `Space` or `Right` / `Left` | next / previous visualizer |
 | `,` / `.` | show the picture earlier / later, for sound that comes late |
 | `c` | customize; it keeps its own look, apart from the player |
+| `u` | [update](#updating) the visualizer |
 | `q` or `Esc` | quit |
 
 - It hears everything together, so other sounds, such as notifications, show too.

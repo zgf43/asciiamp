@@ -1,7 +1,7 @@
 """Finds a newer version of the app on GitHub, and puts it in place of this one.
 
 A running program cannot be overwritten, but it can be renamed. So the new one is
-saved and tried beside it, and they change places when the player has closed.
+saved and tried beside it, and they change places when the app has closed.
 """
 
 from __future__ import annotations
@@ -22,11 +22,13 @@ from .process import Cancelled, Task
 
 LATEST = "https://api.github.com/repos/zgf43/asciiamp/releases/latest"
 FILES = "https://github.com/zgf43/asciiamp/releases/download/"
-PROGRAM = "asciiamp.exe"
+PLAYER = "asciiamp.exe"
+VISUALIZER = "asciiamp-visualizer.exe"
 
 
 @dataclass
 class Release:
+    program: str
     version: str
     hash: str
     megabytes: int
@@ -50,18 +52,18 @@ def _numbers(version: str) -> list[int]:
     return [int(part) for part in version.split(".")]
 
 
-def newer() -> Release | None:
-    """The latest release, if it is newer than this. Raises whatever goes wrong."""
+def newer(program: str) -> Release | None:
+    """The latest release of the program, if it is newer than this. Raises whatever goes wrong."""
     with _open(LATEST) as reply:
         latest = json.load(reply)
     version = latest["tag_name"].removeprefix("v")
     if _numbers(version) <= _numbers(__version__):
         return None
-    asset = next(a for a in latest["assets"] if a["name"] == PROGRAM)
+    asset = next(a for a in latest["assets"] if a["name"] == program)
     kind, _, digest = asset["digest"].partition(":")
     if kind != "sha256":
         raise ValueError("the release has no checksum")
-    return Release(version, digest, round(asset["size"] / 1e6))
+    return Release(program, version, digest, round(asset["size"] / 1e6))
 
 
 class Update:
@@ -83,7 +85,7 @@ class Update:
     def _run(self) -> None:
         new, version = _beside(".update.exe"), self._release.version
         try:
-            with _open(f"{FILES}v{version}/{PROGRAM}") as reply:
+            with _open(f"{FILES}v{version}/{self._release.program}") as reply:
                 receive(reply, new, self._release.hash, self._task, self._report, version)
             self.message = "Checking that it runs on this PC"
             _start_fresh()

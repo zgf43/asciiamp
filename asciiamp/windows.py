@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from pathlib import Path
+
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
@@ -12,7 +15,7 @@ from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Input, Static
 
-from . import __version__, playlists
+from . import __version__, playlists, updates
 from .art import clock, fit
 from .com import clipboard_text
 from .downloads import Downloader, Result, Search
@@ -119,7 +122,7 @@ class UpdateScreen(ModalScreen):
         text.append(self.release.version, f"bold {look['accent']}")
         text.append(f" is out. You have {__version__}.\n\n")
         text.append(
-            f"This downloads {self.release.megabytes} MB and starts the player again.\n"
+            f"This downloads {self.release.megabytes} MB and starts the app again.\n"
             "Your songs, playlists and settings stay as they are.", look["dim"]
         )
         box = Static(text, id="update")
@@ -148,6 +151,55 @@ class UpdateScreen(ModalScreen):
             self.query_one("#update", Static).update(
                 Text(self._update.message, self.app.look["text"])
             )
+
+
+class Updating:
+    """For an app that can update itself. Its `status` shows messages and the offer."""
+
+    program = updates.PLAYER
+    new_program: Path | None = None  # to be installed when the app has closed
+    _release: Release | None = None  # newer than this one
+
+    def start_updating(self) -> None:
+        if updates.packaged():
+            threading.Thread(target=updates.tidy, name="tidy", daemon=True).start()
+            self._look_for_update(asked=False)
+
+    def _look_for_update(self, asked: bool) -> None:
+        args = (asked,)
+        threading.Thread(target=self._find_update, args=args, name="check", daemon=True).start()
+
+    def _find_update(self, asked: bool) -> None:
+        release, answer = None, f"You have the newest version, {__version__}"
+        try:
+            release = updates.newer(self.program)
+        except Exception as exc:
+            answer = f"Could not look for updates: {exc}"
+        if self.is_running:
+            self.call_from_thread(self._update_found, release, answer, asked)
+
+    def _update_found(self, release: Release | None, answer: str, asked: bool) -> None:
+        if release is not None:
+            self._release = release
+            self.status.offer = f"u update to {release.version}"
+            answer = f"{self.TITLE} {release.version} is out. Press u to update"
+        # Unasked, it does not push away another message; the offer stays anyway.
+        if asked or release is not None and not self.status.message:
+            self.status.flash(answer)
+
+    def action_update(self) -> None:
+        if not updates.packaged():
+            self.status.flash("Only the app updates itself. With Python, get the new code")
+        elif self._release is None:
+            self.status.flash("Looking for updates...")
+            self._look_for_update(asked=True)
+        else:
+            self.push_screen(UpdateScreen(self._release), self._updated)
+
+    def _updated(self, program: Path | None) -> None:
+        if program is not None:
+            self.new_program = program
+            self.exit()  # the caller installs it
 
 
 class LinkInput(Input):

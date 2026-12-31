@@ -6,16 +6,19 @@ import json
 import sys
 import time
 import urllib.error
+from types import SimpleNamespace
 
 import pytest
 
 from asciiamp import __main__ as start
-from asciiamp import __version__, ui, updates
+from asciiamp import __version__, standalone, ui, updates
 from asciiamp.library import scan
 from asciiamp.player import Player
 from asciiamp.process import Task
 from asciiamp.ui import AsciiAmp
 from asciiamp.windows import UpdateScreen
+from test_standalone import World
+from test_ui import screen_text
 
 
 class Site:
@@ -30,7 +33,7 @@ class Site:
         if not self.online:
             raise urllib.error.URLError("offline")
         digest = hashlib.sha256(self.program).hexdigest()
-        assets = [{"name": "asciiamp-visualizer.exe", "digest": "sha256:0", "size": 1},
+        assets = [{"name": "asciiamp-visualizer.exe", "digest": f"sha256:{digest}", "size": 24_000_000},
                   {"name": "asciiamp.exe", "digest": f"sha256:{digest}", "size": 28_700_000}]
         latest = {"tag_name": f"v{self.version}", "assets": assets}
         reply = io.BytesIO(json.dumps(latest).encode() if url == updates.LATEST else self.program)
@@ -80,7 +83,7 @@ async def until(pilot, check):
 ])
 def test_only_newer_versions_count(site, version, is_newer):
     site.version = version
-    assert (updates.newer() is not None) == is_newer
+    assert (updates.newer(updates.PLAYER) is not None) == is_newer
 
 
 async def test_updating_from_the_app(site, exe, app):
@@ -94,6 +97,58 @@ async def test_updating_from_the_app(site, exe, app):
         await until(pilot, lambda: app.new_program)
     assert site.urls[1:] == [updates.FILES + "v99.10.0/asciiamp.exe"]
     assert app.new_program.read_bytes() == b"new" and exe.read_bytes() == b"old"
+
+
+@pytest.fixture
+def visualizer():
+    listener = World().listener
+    assert not listener.playing  # this connects
+    return standalone.StandaloneVisualizer(listener, SimpleNamespace(title="Odd song", artist=""))
+
+
+@pytest.mark.parametrize("width", [100, 60])
+async def test_updating_the_visualizer(site, exe, visualizer, width):
+    async with visualizer.run_test(size=(width, 30)) as pilot:
+        await until(pilot, lambda: visualizer.status.offer)
+        visualizer.status.flash("")  # the offer stays when the message has gone
+        await pilot.pause()
+        text = screen_text(visualizer)
+        assert "u update to 99.10.0" in text and "Odd song" in text
+        assert ("q quit" in text) == (width == 100)
+        await pilot.press("u")
+        assert "24 MB" in screen_text(visualizer)
+        await pilot.press("y")
+        await until(pilot, lambda: visualizer.new_program)
+    assert site.urls[1:] == [updates.FILES + "v99.10.0/asciiamp-visualizer.exe"]
+    assert visualizer.new_program.read_bytes() == b"new" and exe.read_bytes() == b"old"
+
+
+async def test_the_visualizer_with_python_stays_offline(site, visualizer):
+    async with visualizer.run_test(size=(100, 30)) as pilot:
+        await pilot.press("u")
+        await pilot.pause(0.1)
+        assert "Python" in visualizer.status.message and site.urls == []
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_the_visualizer_goes_on_if_the_update_cannot_be_installed(monkeypatch, works):
+    def install(program):
+        if not works:
+            raise OSError("no")
+
+    def run(app):
+        runs.append(app)
+        app.new_program = "new.exe" if len(runs) == 1 else None
+
+    runs, messages = [], []
+    monkeypatch.setattr(sys, "argv", ["asciiamp-visualizer"])
+    monkeypatch.setattr(standalone, "Listener", lambda: SimpleNamespace(delays={}, close=list))
+    monkeypatch.setattr(standalone, "Song", lambda: SimpleNamespace(close=list))
+    monkeypatch.setattr(standalone.StandaloneVisualizer, "run", run)
+    monkeypatch.setattr(updates, "install", install)
+    monkeypatch.setattr(standalone, "show_message", messages.append)
+    assert standalone.main() == 0
+    assert len(messages) == (not works) and len(runs) == (1 if works else 2)
 
 
 async def test_saying_no(site, exe, app):
@@ -135,7 +190,7 @@ async def test_with_python_nothing_goes_online(site, app):
     ({"online": False}, "offline"),
 ])
 def test_a_bad_update_is_thrown_away(site, exe, damage, why):
-    release = updates.newer()
+    release = updates.newer(updates.PLAYER)
     vars(site).update(damage)
     update = updates.Update(release)
     deadline = time.monotonic() + 5
@@ -192,6 +247,8 @@ def test_the_player_goes_on_if_the_update_cannot_be_installed(music, monkeypatch
     assert len(messages) == (not works)
 
 
-def test_an_update_can_ask_which_version_it_is(capsys):
-    assert start.main(["--version"]) == 0
-    assert capsys.readouterr().out == f"asciiamp {__version__}\n"
+def test_an_update_can_ask_which_version_it_is(capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["asciiamp", "--version"])
+    for main in (start.main, standalone.main):
+        assert main() == 0
+        assert capsys.readouterr().out == f"asciiamp {__version__}\n"

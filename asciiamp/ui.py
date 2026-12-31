@@ -15,7 +15,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Static
 
-from . import __version__, playlists, settings, updates
+from . import playlists, settings, updates
 from .art import BANNER, BANNER_WIDTH
 from .downloads import Downloader
 from .engine import quiet_decoder
@@ -33,7 +33,7 @@ from .windows import (
     DownloadScreen,
     HelpScreen,
     PlaylistScreen,
-    UpdateScreen,
+    Updating,
 )
 
 POLL_RATE = 20  # times per second the interface checks the player
@@ -41,7 +41,7 @@ REMEMBER_SECONDS = 5  # the window can be closed at any moment
 WIDE = 90  # columns from which the lyrics fit beside the songs
 
 
-class AsciiAmp(App):
+class AsciiAmp(Updating, App):
     ENABLE_COMMAND_PALETTE = False
     AUTO_FOCUS = None
     TITLE = "asciiamp"
@@ -173,8 +173,6 @@ class AsciiAmp(App):
         self._remembered: dict = {}
         self._remember_at = 0.0
         self._choosing = False
-        self._release: updates.Release | None = None  # newer than this one
-        self.new_program: Path | None = None  # to be installed when the app has closed
         self.downloads = Downloader(folder or Path.home() / "Music")
         self._to_tag = list(player.tracks)
         self._note = note
@@ -220,9 +218,7 @@ class AsciiAmp(App):
         self.set_interval(1 / POLL_RATE, self.poll)
         self.poll()
         threading.Thread(target=self._read_all_tags, name="tags", daemon=True).start()
-        if updates.packaged():
-            threading.Thread(target=updates.tidy, name="tidy", daemon=True).start()
-            self._look_for_update(asked=False)
+        self.start_updating()
 
     def _read_all_tags(self) -> None:
         """Runs in the background, so that large folders open at once."""
@@ -590,45 +586,11 @@ class AsciiAmp(App):
             self.list.swapped(index, index + by)
             self._shown_index = self.player.loaded_index
 
-    # ------------------------------------------------------------- updates
-
-    def _look_for_update(self, asked: bool) -> None:
-        args = (asked,)
-        threading.Thread(target=self._find_update, args=args, name="check", daemon=True).start()
-
-    def _find_update(self, asked: bool) -> None:
-        release, answer = None, f"You have the newest version, {__version__}"
-        try:
-            release = updates.newer()
-        except Exception as exc:
-            answer = f"Could not look for updates: {exc}"
-        if self.is_running:
-            self.call_from_thread(self._update_found, release, answer, asked)
-
-    def _update_found(self, release: updates.Release | None, answer: str, asked: bool) -> None:
-        if release is not None:
-            self._release = release
-            self.status.offer = f"u update to {release.version}"
-            answer = f"asciiamp {release.version} is out. Press u to update"
-        # Unasked, it does not push away another message; the offer stays anyway.
-        if asked or release is not None and not self.status.message:
-            self.status.flash(answer)
-
     def action_update(self) -> None:
-        if not updates.packaged():
-            self.status.flash("Only the app updates itself. With Python, get the new code")
-        elif self.downloads.active:
+        if updates.packaged() and self.downloads.active:
             self.status.flash("Still downloading. Try again when that is done")
-        elif self._release is None:
-            self.status.flash("Looking for updates...")
-            self._look_for_update(asked=True)
         else:
-            self.push_screen(UpdateScreen(self._release), self._updated)
-
-    def _updated(self, program: Path | None) -> None:
-        if program is not None:
-            self.new_program = program
-            self.exit()  # the caller installs it
+            super().action_update()
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())
