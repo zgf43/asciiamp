@@ -17,10 +17,14 @@ On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android)
 - **Playlists**, search, media keys, and a shuffle that keeps songs by one artist apart
 - **Even loudness**, so that you don't have to reach for the volume
 - **Ten color themes**, and every color can be your own
-- **Plain ASCII or high detail**: [your choice](#customizing), with fading colors and
+- **Plain ASCII or high detail**: [your choice](#high-detail), with fading colors and
   pictures made of tiny dots
 - **Song search and download** with yt-dlp, without leaving the player
 - **No ads, no accounts, no tracking**, and all the code is here
+
+The same player in [high detail](#high-detail), new in 1.4.0. Press `c` to turn it on:
+
+![asciiamp in high detail, drawn with tiny dots in four color themes: a drive towards the sun, a spiral galaxy, a turning donut and a jellyfish](high-detail.gif)
 
 If you like it, a star helps other people find it.
 
@@ -227,16 +231,33 @@ Press `c`. The player stays visible and shows every change at once.
   type one, such as `orange`, `light blue` or `#ff8800`; `Delete` brings back
   the original. Your colors stay with the theme you made them in, so trying
   another theme does not lose them. `Delete` on the theme row removes them.
-- **Characters**: `ascii`, or `unicode` for real symbols, thin lines and solid
-  bars. Going back to `ascii` makes everything plain again. Song titles always
-  keep their own letters.
-- **Detail**: `classic`, or `high` for fading colors and much finer visualizers,
-  made of tiny dots. The hand-drawn ones (train, city, sakura, lanterns, lofi)
-  keep their characters and get a sky that glows. It turns unicode on, and needs
-  a terminal that can show these characters, such as Windows Terminal.
+- **Characters** and **detail**: plain ASCII, or [high detail](#high-detail).
 - **Layout**: which visualizer is shown, or none; its size; what the bars are
   made of; the style of the frames; the banner on or off. The banner and the
   visualizer still make way when the window is too small for them.
+
+## High detail
+
+asciiamp starts in plain ASCII. Two rows in the customize window (`c`) change that, in
+the player and in the visualizer for other apps:
+
+| Row | Choice | What you get |
+|---|---|---|
+| characters | `ascii` | plain text only |
+| | `unicode` | real symbols, thin lines, solid bars and round frames |
+| detail | `classic` | the pictures drawn with characters |
+| | `high` | fading colors, and pictures made of tiny dots, up to 8 times finer |
+
+- `high` turns `unicode` on by itself. Going back to `ascii` makes everything plain
+  again, also the bars and the frames. Song titles always keep their own letters.
+- Made of dots: waveform, stars, donut, horizon, galaxy, helix, fireworks, vinyl and
+  jellyfish. Train, city, sakura, lanterns and lofi are drawn by hand, so they keep
+  their characters and get a sky that glows. Bars and mirror get solid blocks.
+- **Empty boxes instead of dots?** Your terminal has no font with these characters.
+  Use Windows Terminal, whose usual fonts (Cascadia Mono and Cascadia Code) have all
+  of them, or set the detail back to `classic`.
+- It needs a little more of your processor. The heaviest picture, the jellyfish, took
+  about 6% of one core instead of 3% when I measured it, without the terminal's own work.
 
 ## Shuffle
 
