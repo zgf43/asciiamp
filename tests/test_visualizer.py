@@ -147,7 +147,7 @@ def test_waveform_is_flat_in_silence_and_steady_for_a_tone():
     assert (first.chars == second.chars).mean() > 0.95
 
 
-@pytest.mark.parametrize("mode", ["sakura", "lanterns", "lofi"])
+@pytest.mark.parametrize("mode", ["sakura", "lanterns", "lofi", "cats"])
 def test_the_quiet_pictures_never_flash(mode, music):
     song, rate = sf.read(music / "02.flac", dtype="float32")
     song, visualizer = song.mean(axis=1), of(mode)
@@ -157,6 +157,23 @@ def test_the_quiet_pictures_never_flash(mode, music):
         filled.append(np.isin(frame.chars, list(b"#%&@o*")).mean())
     jumps = np.abs(np.diff(filled[30:]))
     assert jumps.max() < 0.02  # of the whole picture
+
+
+@pytest.mark.parametrize("size", [(1, 1), (2, 1), (1, 9), (7, 3), (76, 7), (96, 23), (240, 60)])
+def test_the_cherry_tree_in_dots(size, music):
+    song, rate = sf.read(music / "02.flac", dtype="float32")
+    song, visualizer = song.mean(axis=1), of("sakura")
+    plain = visualizer.draw(song[:4096], rate, *size, DT)
+    assert plain.chars.dtype == np.uint8
+    visualizer.unicode, light = True, []
+    for at in range(0, len(song) - 4096, rate // 30):
+        frame = visualizer.draw(song[at : at + 4096], rate, *size, DT)
+        points = np.where(frame.chars > 0x2800, frame.chars.astype(int) - 0x2800, 0)
+        light.append(sum((points >> bit) & 1 for bit in range(8)).mean() / 8)
+        assert frame.chars.shape == size[::-1] and frame.colors.max() <= HIGHLIGHT
+        "".join(text for row in range(size[1]) for text, _ in frame.runs(row))
+    if size[0] > 90:
+        assert light[-1] > 0.05 and np.abs(np.diff(light[30:])).max() < 0.02  # calm
 
 
 def of(mode):
@@ -259,6 +276,28 @@ def on_beats(mode, beats):
         update=lambda *_: [Hit("beat", 0.8)] if next(turns) in beats else []
     )
     return show
+
+
+@pytest.mark.parametrize("size, count", [((76, 20), 5), ((76, 7), 5), ((46, 12), 3), ((240, 60), 7)])
+def test_the_cats_that_fit_are_there(size, count):
+    frame = of("cats").draw(np.zeros(4096, np.float32), 44100, *size, DT)
+    text = ["".join(map(chr, row)) for row in frame.chars]
+    assert max(row.count("w") for row in text) == count  # mouths
+    assert max(row.count("-   -") for row in text) == count  # asleep
+
+
+def test_every_cat_sings_its_own_pitch_and_falls_asleep_without_it():
+    visualizer = of("cats")
+    cats = visualizer._modes["cats"]
+    for hz, singer in ((60, 0), (9000, 4)):
+        for turn in range(90):
+            visualizer.draw(np.roll(tone(hz), turn * 101), 44100, 76, 20, DT)
+        assert [mood == 3 for mood in cats._mood] == [cat == singer for cat in range(5)]
+    asleep = []
+    for _ in range(150):
+        visualizer.draw(np.zeros(4096, np.float32), 44100, 76, 20, DT)
+        asleep.append(cats._mood.count(0))
+    assert asleep[0] < 5 and asleep[-1] == 5
 
 
 def test_the_train_passes_hills_as_high_as_the_music():

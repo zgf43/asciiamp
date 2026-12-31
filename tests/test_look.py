@@ -339,8 +339,16 @@ async def test_every_picture_in_unicode(app, player, mode, detail):
             assert {cell_len(line) for line in lines} == {size[0]}
         picture = "".join(s.text for y in range(view.size.height) for s in view.render_line(y))
         is_dots = any("\u2800" < c <= "\u28ff" for c in picture)
-        assert is_dots == (detail == "high" and mode in FINE_MODES)
+        assert is_dots == (mode == "sakura" or detail == "high" and mode in FINE_MODES)
         app.look._choose("characters", "ascii")
         app.look_changed()
         await settle(pilot)
         assert screen_text(app).isascii()
+
+
+def test_petals_are_round_in_unicode():
+    look = Look()
+    assert look.draw_lines("*|.", "sakura") == "*|."
+    look._choose("characters", "unicode")
+    assert look.draw_lines("*|.", "sakura") == "\u2022\u2502\u00b7"
+    assert look.draw_lines("*|.", "lofi") == "*\u2502."

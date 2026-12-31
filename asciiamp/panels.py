@@ -152,7 +152,7 @@ class VisualizerView(Widget):
         self._painted = []
         if look["visualizer"] in MODES:
             self.visualizer.mode = look["visualizer"]
-        self.visualizer.fine = look.fine
+        self.visualizer.fine, self.visualizer.unicode = look.fine, look.unicode
         self.border_title = self.visualizer.mode.upper()
 
     def on_mount(self) -> None:
@@ -166,7 +166,8 @@ class VisualizerView(Widget):
         width, height = self.size
         if not self.display or width < 1 or height < 1 or window_minimized():
             return
-        drawn_for = (width, height, self.visualizer.mode, self.visualizer.fine)
+        pictures = self.visualizer
+        drawn_for = (width, height, pictures.mode, pictures.fine, pictures.unicode)
         if self.engine.playing or drawn_for != self._drawn_for:
             self._drawn_for, self._awake = drawn_for, now
         elif now - self._awake > SETTLE_SECONDS:
@@ -207,7 +208,7 @@ class VisualizerView(Widget):
             draw = look.draw_bar
             pieces = [(t if c == HIGHLIGHT else draw(t), c) for t, c in pieces]
         elif self.visualizer.mode in DRAWN_MODES:
-            pieces = [(look.draw_lines(t), c) for t, c in pieces]
+            pieces = [(look.draw_lines(t, self.visualizer.mode), c) for t, c in pieces]
         segments = [Segment(text, styles[color]) for text, color in pieces]
         # Right after a resize the frame may still have the old width.
         strip = Strip(segments, frame.chars.shape[1])

@@ -17,9 +17,10 @@ from .rhythm import Hit, Rhythm
 MODES = (
     "bars", "waveform", "mirror", "stars", "donut", "horizon", "galaxy", "helix",
     "fireworks", "train", "city", "vinyl", "jellyfish", "sakura", "lanterns", "lofi",
+    "cats",
 )
 BAR_MODES = ("bars", "mirror")  # these can be drawn in other bar styles
-DRAWN_MODES = ("train", "city", "sakura", "lanterns", "lofi")  # made of characters
+DRAWN_MODES = ("train", "city", "sakura", "lanterns", "lofi", "cats")  # made of characters
 # The others can also be made of dots, 2 by 4 in every character. For these it says
 # which characters stand for less light, from dark to bright; all others are fully lit.
 FINE_MODES = {
@@ -1211,71 +1212,156 @@ class Scene:
             self._pulse = 1.0
         return beats
 
+    def _nodding(self) -> bool:
+        """Whether heads are down: lowest right on the beat."""
+        phase = self._rhythm.phase
+        if phase is None or self._pace < 0.05:
+            return self._pulse > 0.45
+        return phase < 0.3 or phase > 0.88
+
 
 class Sakura(Scene):
-    """A cherry tree in bloom at night. Every beat shakes some petals loose."""
+    """A cherry tree in bloom at night. Every beat shakes some petals loose.
+
+    The tree and the moon are worked out on a grid of 2 by 4 points per character.
+    These become dots, or where only ASCII will do, the character that fits best.
+    """
 
     PETALS = 220
     GATE = (
-        ".___________________.",
-        "'==================='",
-        "    ||`````|`````||  ",
-        "  ==++=====+=====++==",
-        "    ||           ||  ",
+        r"\_____________________/",
+        " '===================' ",
+        "    ||````[#]````||    ",
+        "  ==++===========++==  ",
+        "    ||~~v~~v~~v~~||    ",
+        "    ||           ||    ",
+    )
+    LAMP = ("  _/\\_  ", "  [**]  ", "   ||   ", "  /__\\  ")
+    # The wood, from the root up: across and up as parts of the height, then the
+    # thickness at both ends. The trunk comes first.
+    WOOD = (
+        (((0.07, -0.02), (0.0, 0.12), (0.05, 0.26), (0.0, 0.42)), 0.055, 0.034),
+        (((-0.09, -0.02), (0.0, 0.1)), 0.012, 0.03),
+        (((0.0, 0.36), (-0.14, 0.47), (-0.33, 0.55), (-0.56, 0.5)), 0.026, 0.008),
+        (((0.0, 0.4), (-0.09, 0.6), (-0.24, 0.76)), 0.024, 0.008),
+        (((0.01, 0.4), (0.05, 0.62), (0.0, 0.86)), 0.024, 0.008),
+        (((0.03, 0.34), (0.2, 0.46), (0.38, 0.58), (0.58, 0.52)), 0.026, 0.008),
+        (((0.12, 0.42), (0.2, 0.64), (0.32, 0.78)), 0.02, 0.008),
     )
 
     def __init__(self) -> None:
         super().__init__()
+        self.fine = False  # made of dots
         self._rng = np.random.default_rng(4)
         self._petals = np.full((3, self.PETALS), -9.0)  # row, column, flutter
         self._next = 0
 
     def _prepare(self, width: int, height: int) -> None:
-        if self._size == (width, height):
+        if self._size == (width, height, self.fine):
             return
-        self._size = (width, height)
+        self._size = (width, height, self.fine)
         self._petals[:] = -9
         rng = np.random.default_rng(11)
-        x, y = np.arange(width), np.arange(height)[:, None]
+        x = np.arange(width)
         self._ground = np.round(
             height - 1.5 - height * 0.09 * (1 + np.sin(x / max(1, width) * 5.5 + 3.6))
         ).astype(int)
-        size = max(1.0, min(height * 0.3, width / 9))
-        root = 0.70 * width
-        top, middle = 0.36 * height, root - 0.6 * size
-        blobs = ((0, 0, 1), (-1.0, 0.25, 0.65), (1.0, 0.2, 0.7), (-0.4, -0.45, 0.65),
-                 (0.5, -0.45, 0.7), (-1.65, 0.6, 0.42), (1.6, 0.6, 0.45))  # fmt: skip
-        clouds = np.array([
-            np.hypot((x - middle) / 2.1 - bx * size, (y - top) * 1.15 - by * size) / (share * size)
-            for bx, by, share in blobs
-        ])  # fmt: skip
-        far, cloud = clouds.min(axis=0), clouds.argmin(axis=0)
-        _, deep, share = np.array(blobs)[cloud].transpose(2, 0, 1)
-        # Every cloud of blossoms is lit by the moon from above, on the left.
-        lower = ((y - top) * 1.15 - deep * size) / (share * size)
-        self._shade = 0.34 * np.clip(lower + 0.25 * (x - middle) / (4 * size), -1, 1)
-        self._bloom = far + rng.uniform(-0.16, 0.16, far.shape) < 1
-        self._grain = rng.random(far.shape)
-        # Low sounds light up the lower branches, high ones the top.
-        up = np.clip((top + size - y) / (2.1 * size), 0, 0.999)
-        self._band = np.broadcast_to((up * self.BANDS).astype(int), far.shape)
-        self._twigs = np.argwhere(self._bloom & (y > top - 0.2 * size)).astype(float)
-        base = int(self._ground[min(width - 1, int(root))])
-        tall = np.arange(int(top), base + 1)
-        bend = np.clip((tall - top) / max(1, base - top), 0, 1)
-        self._trunk = []
-        for row, share in zip(tall, bend):
-            center = middle + (root - middle) * share**0.6
-            half = size * (0.16 + 0.22 * share**3)
-            self._trunk.append((row, round(center - half), max(1, round(2 * half))))
-        self._stars = rng.random(far.shape) < 0.012
-        self._moon = np.hypot((x - 0.37 * width) / 2.1, y - 0.27 * height) / min(
-            max(0.6, height * 0.15), max(0.6, width / 16)
-        )
+        self._stars = rng.random((height, width)) < 0.012
+        self._grass = rng.random((height, width))
+        self._order = np.tile((_ORDER + 0.5) / 16, (height, width // 2 + 1))[:, : 2 * width]
+        self._plant(width, height, rng)
+        self._raise_moon(width, height)
 
-    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
-        self._prepare(width, height)
-        beats = self._listen(samples, rate, dt)
+    def _cells(self, points: np.ndarray) -> np.ndarray:
+        """The mean of the 2 by 4 points of every character."""
+        height, width = len(points) // 4, points.shape[1] // 2
+        return points.reshape(height, 4, width, 2).mean(axis=(1, 3))
+
+    @staticmethod
+    def _bits(points: np.ndarray) -> np.ndarray:
+        height, width = len(points) // 4, points.shape[1] // 2
+        return (points.reshape(height, 4, width, 2) * _BITS[:, None]).sum(axis=(1, 3), dtype=np.uint32)
+
+    def _plant(self, width: int, height: int, rng) -> None:
+        root = 0.69 * width
+        base = int(self._ground[min(width - 1, int(root))]) + 0.6
+        tall = max(1.0, min(base / 1.03, width / 3.4))
+        shape = (4 * height, 2 * width)
+
+        def around(across, up, size):
+            """The points near a spot of the tree, and how far they are from it."""
+            column, row, size = root + across * tall * 2.1, base - up * tall, max(0.13, size * tall)
+            top, left = max(0, int((row - size) * 4)), max(0, int((column - 2.1 * size) * 2))
+            down = np.arange(top, max(top, min(shape[0], int((row + size) * 4) + 2)))[:, None]
+            right = np.arange(left, max(left, min(shape[1], int((column + 2.1 * size) * 2) + 2)))
+            near = np.s_[top : top + len(down), left : left + len(right)]
+            return near, ((right + 0.5) / 2 - column) / (2.1 * size), ((down + 0.5) / 4 - row) / size
+
+        wood, lean = np.zeros(shape, bool), np.zeros(shape, np.uint8)
+        front = np.zeros(shape, bool)  # wood that no blossom hides
+        puffs = []
+        for number, (path, thick, thin) in enumerate(self.WOOD):
+            path = np.array(path)
+            steps = np.linspace(0, len(path) - 1, 90)
+            line = np.array([np.interp(steps, np.arange(len(path)), side) for side in path.T]).T
+            for share, spot, ahead in zip(np.linspace(0, 1, 90), line, np.gradient(line, axis=0)):
+                near, u, v = around(*spot, thick + (thin - thick) * share)
+                inside = u * u + v * v < 1
+                wood[near] |= inside
+                if number < 2 or share < 0.3:
+                    front[near] |= inside
+                flat = abs(ahead[1]) < 0.35 * abs(ahead[0])
+                steep = abs(ahead[1]) > 2.2 * abs(ahead[0])
+                lean[near][inside] = 3 if flat else 0 if steep else 1 if ahead[0] * ahead[1] > 0 else 2
+            if number > 1:
+                for spot in line[34::4]:
+                    away = rng.normal(0, 0.055, 2)
+                    puffs.append((*(spot + away), rng.uniform(0.055, 0.115)))
+        # Puffs of blossom, the lower ones in front. Each is lit by the moon from above.
+        bloom, shade = np.zeros(shape, bool), np.zeros(shape)
+        band = np.zeros(shape, np.uint8)
+        rough = rng.uniform(-0.22, 0.22, shape)
+        for across, up, size in sorted(puffs, key=lambda puff: -puff[1]):
+            near, u, v = around(across, up, size)
+            inside = u * u + v * v + rough[near] < 1
+            bloom[near] |= inside
+            shade[near] = np.where(inside, 0.38 - 0.26 * u - 0.44 * v, shade[near])
+            pitch = np.clip((up - 0.42) / 0.55, 0, 0.999) * self.BANDS
+            band[near] = np.where(inside, int(pitch), band[near])
+        for _ in range(26):  # sprays that hang down
+            across = rng.uniform(-0.62, 0.62)
+            for up in np.arange(0, rng.uniform(0.05, 0.17), 0.012):
+                near, u, v = around(across, 0.47 - up, 0.007)
+                bloom[near] = True
+                shade[near], band[near] = 0.42, 0
+        bloom &= ~front
+        shade += 0.4 * rough
+        self._leaves = np.nonzero(bloom.ravel())[0]
+        self._shade = shade.ravel()[self._leaves]
+        self._band = band.ravel()[self._leaves]
+        self._limit = self._order.ravel()[self._leaves]
+        row, column = np.divmod(self._leaves, shape[1])
+        self._cell = row // 4 * width + column // 2
+        self._bit = _BITS[row % 4, column % 2].astype(float)
+        self._many = np.bincount(self._cell, minlength=width * height)
+        self._wood = self._cells(wood & ~bloom)
+        self._wood_bits = self._bits(wood & ~bloom & (self._order < 0.8))
+        self._lean = lean.reshape(height, 4, width, 2).max(axis=(1, 3))
+        full = self._many.reshape(height, width) > 2
+        self._twigs = np.argwhere(full & (np.arange(height)[:, None] > base - 0.68 * tall)).astype(float)
+
+    def _raise_moon(self, width: int, height: int) -> None:
+        size = min(max(0.6, height * 0.15), max(0.6, width / 16))
+        v = ((np.arange(4 * height)[:, None] + 0.5) / 4 - 0.25 * height) / size
+        u = ((np.arange(2 * width) + 0.5) / 2 - 0.33 * width) / 2.1 / size
+        light = np.where(u * u + v * v < 1, 0.95, 0)
+        for across, down, wide in ((-0.35, -0.25, 0.3), (0.3, 0.2, 0.36), (-0.2, 0.5, 0.2), (0.35, -0.45, 0.17)):
+            sea = np.hypot(u - across, v - down) < wide
+            light = np.where(sea & (light > 0), 0.5, light)
+        self._moon = self._cells(light)
+        self._moon_bits = self._bits(light > self._order)
+
+    def _shake(self, beats: list[Hit], width: int, height: int, dt: float) -> None:
         for beat in beats:
             count = int((4 + 7 * beat.strength) * min(1, len(self._twigs) / 150)) + 1
             if len(self._twigs):
@@ -1290,38 +1376,103 @@ class Sakura(Scene):
         column -= fly * width * (0.055 + 0.05 * np.sin(self._time * 1.3 + flutter) ** 2)
         flutter += fly * 3
 
+    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
+        self._prepare(width, height)
+        self._shake(self._listen(samples, rate, dt), width, height, dt)
         frame = blank(width, height)
+        if self.fine:
+            frame = Frame(frame.chars.astype("<u4"), frame.colors)
         frame.chars[self._stars] = ord(".")
-        moon = self._moon < 1
-        frame.chars[moon] = np.where(self._moon < 0.72, ord(":"), ord("o"))[moon]
-        frame.colors[moon] = np.where(self._moon < 0.72, STEPS // 2, HIGHLIGHT)[moon]
-        x = np.arange(width)
-        put(frame, self._ground, x, np.where(x % 7 == 3, ord(","), ord("_")), 2)
-        below = np.arange(height)[:, None] > self._ground
-        frame.chars[below] = SPACE
-        if height >= 11 and width >= 56:
-            stand = int(0.12 * width)
-            floor = int(self._ground[stand + 4 : stand + 18].min())
-            legs = max(1, min(6, height // 4) - 3)
-            lines = (*self.GATE, *self.GATE[-1:] * legs)
-            stamp(frame, floor - len(lines) + 1, stand, lines, STEPS - 1)
-        for at, left, wide in self._trunk:
-            put(frame, np.full(wide, at), left + np.arange(wide),
-                np.frombuffer(b"(" + b"|:" * wide, np.uint8)[:wide], 5)  # fmt: skip
-            put(frame, at, left + wide - 1, ord(")"), 5)
+        self._show_moon(frame)
+        if height >= 20 and width >= 60:
+            self._mountain(frame, width, height)
+        self._land(frame, width, height)
+        self._tree(frame)
 
-        level = self._glow[self._band]
-        light = 0.42 + 0.42 * level + 0.05 * self._pulse + 0.3 * (self._grain - 0.5) - self._shade
-        light = np.clip(light, 0, 0.999)
-        marks = np.frombuffer(b".:*o%&@", np.uint8)
-        bloom = self._bloom
-        frame.chars[bloom] = marks[(light * len(marks)).astype(int)][bloom]
-        frame.colors[bloom] = (10 + np.clip(light * 1.1, 0, 1) * (STEPS - 10))[bloom]
-        frame.colors[bloom & (light > 0.9)] = HIGHLIGHT
+        row, column, flutter = self._petals
+        landed = row >= self._ground[np.clip(column, 0, width - 1).astype(int)]
         turn = (flutter * 0.8).astype(int) % 3
         mark = np.where(landed, ord("."), np.frombuffer(b"*',", np.uint8)[turn])
         put(frame, np.minimum(row, height - 1), column, mark, np.where(landed, 11, STEPS - turn))
         return frame
+
+    def _show_moon(self, frame: Frame) -> None:
+        if self.fine:
+            moon = self._moon_bits > 0
+            frame.chars[moon] = 0x2800 + self._moon_bits[moon]
+        else:
+            moon = self._moon > 0.3
+            marks = np.frombuffer(b".:oO", np.uint8)
+            frame.chars[moon] = marks[(self._moon * 3.99).astype(int)][moon]
+        frame.colors[moon] = HIGHLIGHT
+
+    def _mountain(self, frame: Frame, width: int, height: int) -> None:
+        """Far away, and white on top."""
+        middle, x = int(0.42 * width), np.arange(width)
+        away = np.abs(x - middle)
+        high = 0.36 * height
+        foot = int(self._ground[middle])
+        top = np.round(foot - high * np.exp(-np.maximum(0, away - 2) / (0.11 * width))).astype(int)
+        seen = foot - top > 1
+        y = np.arange(height)[:, None]
+        frame.chars[(y >= top) & (y < foot) & seen] = SPACE
+        side = np.where(away <= 2, ord("_"), np.where(x < middle, ord("/"), ord("\\")))
+        step = np.diff(top, prepend=top[0]) + np.diff(top, append=top[-1]) == 0
+        side = np.where(step, ord("_"), side)
+        snow = top < foot - 0.62 * high
+        put(frame, top[seen], x[seen], side[seen], np.where(snow, STEPS // 2, DIM_COLOR)[seen])
+        cap = (y > top) & (y < foot - 0.62 * high + (x % 3 == 0)) & seen & ((x + y) % 2 == 0)
+        frame.chars[cap], frame.colors[cap] = ord("'"), STEPS // 2
+
+    def _land(self, frame: Frame, width: int, height: int) -> None:
+        x, y = np.arange(width), np.arange(height)[:, None]
+        below = y > self._ground
+        frame.chars[below] = SPACE
+        for limit, mark, color in ((0.10, ".", 2), (0.05, "'", 3), (0.02, "*", 11)):
+            grown = below & (self._grass < limit)
+            frame.chars[grown], frame.colors[grown] = ord(mark), color
+        line = self._grass[0]
+        surface = np.select([line < 0.09, line < 0.17, line < 0.21], [ord(","), ord("v"), ord('"')], ord("_"))
+        put(frame, self._ground, x, surface, np.where(line < 0.21, 4, 2))
+        if height >= 11 and width >= 56:
+            stand = int(0.07 * width)
+            floor = int(self._ground[stand + 4 : stand + 19].min())
+            legs = max(0, min(7, height // 3) - 5)
+            lines = (*self.GATE[: 6 if height >= 14 else 4], *self.GATE[-1:] * (legs + (height < 14)))
+            stamp(frame, floor - len(lines) + 1, stand, lines, STEPS - 1)
+            if height >= 14:  # a rope with paper
+                stamp(frame, floor - len(lines) + 5, stand + 6, ("~~v~~v~~v~~",), HIGHLIGHT)
+        if height >= 14 and width >= 60:
+            stand = int(0.5 * width)
+            floor = int(self._ground[stand + 2 : stand + 6].min())
+            stamp(frame, floor - 3, stand, self.LAMP, 6)
+            put(frame, floor - 2, stand + np.array([3, 4]), ord("*"), round(11 + 5 * self._pulse))
+
+    def _tree(self, frame: Frame) -> None:
+        shape = frame.chars.shape
+        wood = self._wood > (0 if self.fine else 0.16)
+        if self.fine:
+            wood &= self._wood_bits > 0
+            frame.chars[wood] = 0x2800 + self._wood_bits[wood]
+        else:
+            frame.chars[wood] = np.frombuffer(b"|/\\-", np.uint8)[self._lean][wood]
+        frame.colors[wood] = 5
+
+        light = np.clip(self._shade + 0.5 * self._glow[self._band] + 0.05 * self._pulse, 0.06, 0.999)
+        size = shape[0] * shape[1]
+        mean = np.bincount(self._cell, light, size) / np.maximum(1, self._many)
+        mean = mean.reshape(shape)
+        if self.fine:
+            lit = light > self._limit
+            bits = np.bincount(self._cell, lit * self._bit, size).astype(np.uint32).reshape(shape)
+            bloom = bits > 0
+            frame.chars[bloom] = 0x2800 + (bits | self._wood_bits)[bloom]
+        else:
+            bloom = self._many.reshape(shape) > 2
+            marks = np.frombuffer(b".:*o%&@", np.uint8)
+            frame.chars[bloom] = marks[(mean * len(marks)).astype(int)][bloom]
+        frame.colors[bloom] = (9 + mean * (STEPS - 8))[bloom]
+        frame.colors[bloom & (mean > 0.9)] = HIGHLIGHT
 
 
 class Lanterns(Scene):
@@ -1491,12 +1642,7 @@ class Lofi(Scene):
         frame.chars[desk:] = SPACE
         frame.chars[desk], frame.colors[desk] = ord("_"), 6
 
-        # She nods with the beat: lowest right on it.
-        phase = self._rhythm.phase
-        if phase is None or self._pace < 0.05:
-            nod = int(self._pulse > 0.45)
-        else:
-            nod = int(phase < 0.3 or phase > 0.88)
+        nod = int(self._nodding())
         art = self.GIRL if big else self.FACE
         left = (width - len(art[0])) // 2
         top = desk - len(art) + (1 if big else 0)
@@ -1538,6 +1684,182 @@ class Lofi(Scene):
                 ord("(") if sway < 0 else ord(")"), DIM_COLOR)  # fmt: skip
 
 
+class Cats(Scene):
+    """A choir on a fence. Every cat sings its own pitches, and sleeps without them."""
+
+    # Large round heads with small faces, set low, on small bodies: that makes them cute.
+    HEAD = (
+        r"   /\     /\   ",
+        r"  /``\___/``\  ",
+        " (```````````) ",
+        " (```````````) ",
+        " (=`````````=) ",
+        "  '-._____.-'  ",
+    )
+    EARS = (r"   /\_____/\   ",)  # where there is no room for the first three rows
+    BODY = (
+        r"   /```````\   ",
+        "  (`````````)  ",
+        "  (_(\")_(\")_)  ",
+    )
+    # What they wear, on the same rows: head and body, 9 in all.
+    COATS = (
+        ("", "   ::     ::   ", "  ::       ::  ", "", "", "", "", "   ::     ::   ", ""),
+        ("", "", "      |||      ", "", "", "", "", "   ==     ==   ", ""),
+        ("",) * 9,
+        ("", "          ##   ", "         ###   ", "", "", "", "    ##         ", "   ###         ", ""),
+        ("", "   %%     %%   ", "  %%%%%%%%%%%  ", "", "", "", "    %%   %%    ", "   %%%% %%%%   ", ""),
+    )  # fmt: skip
+    WIDE, MOST = 15, 7
+    FACES = ("-w-", "owo", "^w^", "^O^")  # asleep, listening, humming, singing
+    LOUD = (0.3, 0.78, 0.94)  # what it takes for the next one, of the loudest it has been
+    TAILS = (("/", "(", "~'"), (")", "(", "'~"), ("\\", ")", "'~"))  # to the left, down, right
+    HANGS = ((0, -1, -2), (0, -1, 0), (0, 1, 1))
+    NOTE = ("|\\", "o'")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._side, self._swing = 1, 0.0
+        self._notes: list[list[float]] = []  # rows risen, column where it started
+
+    def _prepare(self, width: int, height: int) -> None:
+        if self._size == (width, height):
+            return
+        self._size = (width, height)
+        self._notes.clear()
+        count = min(self.MOST, max(1, (width + 2) // self.WIDE))
+        middles = (np.arange(count) + 0.5) * width / count
+        self._lefts = np.round(middles - self.WIDE / 2).astype(int).tolist()
+        self._mood = [0] * count  # an index of FACES
+        self._calm = [0.0] * count  # seconds that it has been too quiet for this mood
+        self._sung = [-9.0] * count  # when the last note left
+        self._level = np.zeros(count)
+        self._peak = np.full(count, 0.5)  # treble is never as loud as bass
+        rng = np.random.default_rng(5)
+        self._stars = rng.random((height, width)) < 0.012
+        house = np.searchsorted(np.cumsum(rng.integers(6, 13, width // 6 + 1)), np.arange(width))
+        self._roofs = rng.integers(-2, 3, house[-1] + 1)[house]  # rows below the ears
+
+    def _feel(self, cat: int, level: float, dt: float) -> None:
+        """Louder wakes a cat at once. It calms down slowly, and one after the other."""
+        mood = self._mood[cat]
+        if mood < 3 and level > self.LOUD[mood]:
+            self._mood[cat], self._calm[cat] = mood + 1, 0.0
+        elif mood and level < self.LOUD[mood - 1] - 0.04:
+            self._calm[cat] += dt
+            if self._calm[cat] > (0.2 if mood > 1 else 0.6 + 0.25 * cat):
+                self._mood[cat], self._calm[cat] = mood - 1, 0.0
+        else:
+            self._calm[cat] = 0.0
+
+    def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
+        self._prepare(width, height)
+        if self._listen(samples, rate, dt):
+            self._side = -self._side
+        aim = self._side if self._pace > 0.05 else 0
+        self._swing += (aim - self._swing) * (1 - np.exp(-dt / 0.16))
+
+        # Large, with a small head, or only heads that look over the fence.
+        size = 2 if height >= 12 else 1 if height >= 9 else 0
+        tall = (3, 7, 9)[size]
+        legs = max(0, min((1, 3, 3)[size] + (height >= 26), height - tall - 1))
+        rail = height - 1 - legs
+        top = rail - tall
+
+        frame = blank(width, height)
+        frame.chars[self._stars] = ord(".")
+        if top >= 4 and width >= 40:
+            stamp(frame, 1, width - 9, Lofi.MOON, HIGHLIGHT)
+        if size and top >= 4:
+            self._houses(frame, top)
+        self._fence(frame, rail)
+        nod = int(size > 0 and self._nodding())
+        parts = np.array_split(self.spectrum.levels, len(self._lefts))
+        heard = np.array([part.max() for part in parts])
+        self._level += (heard - self._level) * (1 - np.exp(-dt / 0.2))
+        fallen = 0.5 + (self._peak - 0.5) * np.exp(-dt * self._pace / 20)
+        self._peak = np.maximum(self._level, fallen)
+        for cat, (left, level) in enumerate(zip(self._lefts, (self._level / self._peak).tolist())):
+            self._feel(cat, level, dt)
+            color = 4 + round(7 * level)  # not up to the last ones, often an angry red
+            low = nod if self._mood[cat] else int(size > 0)  # asleep, the head hangs
+            self._cat(frame, cat, top, left, low, size, color)
+            if self._mood[cat] == 0:
+                self._snore(frame, cat, top, left)
+            elif self._mood[cat] > 1 and self._time - self._sung[cat] > 3.4 - 0.7 * self._mood[cat]:
+                self._sung[cat] = self._time
+                self._notes.append([0.0, left + 9.0])
+        if not size:
+            stamp(frame, rail, 0, ("=" * width,), 6)
+        for left in self._lefts:
+            if not size:
+                stamp(frame, rail, left + 3, ('(")```(")',), 8)
+            tail = round(self._swing) + 1
+            for row in range(min(legs, 3)):
+                stamp(frame, rail + 1 + row, left + 12 + self.HANGS[tail][row],
+                      (self.TAILS[tail][row],), 9)  # fmt: skip
+        self._sing(frame, top, dt)
+        return frame
+
+    def _houses(self, frame: Frame, top: int) -> None:
+        roof = top + self._roofs
+        frame.chars[np.arange(len(frame.chars))[:, None] > roof] = SPACE
+        put(frame, roof, np.arange(len(roof)), ord("_"), DIM_COLOR)
+        for at in np.flatnonzero(np.diff(self._roofs)):  # a wall, from one roof to the next
+            high, low = sorted(roof[at : at + 2])
+            frame.chars[high + 1 : low + 1, at if roof[at] == high else at + 1] = ord("|")
+
+    def _fence(self, frame: Frame, rail: int) -> None:
+        width = frame.chars.shape[1]
+        frame.chars[rail:] = SPACE
+        frame.chars[rail], frame.colors[rail] = ord("="), 6
+        frame.chars[rail + 1 :, 2::5], frame.colors[rail + 1 :, 2::5] = ord("|"), DIM_COLOR
+        for left in self._lefts:  # room for the tails
+            frame.chars[rail + 1 :, max(0, left + 10) : max(0, min(width, left + 15))] = SPACE
+
+    def _cat(self, frame, cat: int, top: int, left: int, nod: int, size: int, color) -> None:
+        mood, now = self._mood[cat], self._time + 2.3 * cat
+        coat, shade = self.COATS[cat % len(self.COATS)], max(1, color - 3)
+        chin = top + (5 if size == 2 else 3)
+        if size:
+            stamp(frame, chin + 1, left, self.BODY, color)
+            stamp(frame, chin + 1, left, coat[6:], shade)
+        top, chin = top + nod, chin + nod
+        if size == 2:
+            stamp(frame, top, left, self.HEAD, color)
+            stamp(frame, top + 1, left, coat[1:3], shade)
+        else:
+            stamp(frame, top, left, self.EARS + self.HEAD[3 : 6 if size else 5], color)
+        if size:  # a bell or a bow
+            stamp(frame, chin, left + 6, (">o<" if cat % 2 else "(*)",), STEPS)
+        if mood and now % 7 < 0.3:  # an ear twitches
+            stamp(frame, top, left + 3, ("|",), color)
+        eye, mouth, _ = self.FACES[mood]
+        if now % 4.3 < 0.13:
+            eye = "-"
+        glance = int(mood == 1 and now % 11 < 1.5)
+        for column in (5, 9):
+            stamp(frame, chin - 2, left + column + glance, (eye,), HIGHLIGHT if mood else color)
+        stamp(frame, chin - 1, left + 7, (mouth,), HIGHLIGHT if mood else color)
+        if mood > 1:  # rosy cheeks
+            stamp(frame, chin - 1, left + 4, ('"     "',), STEPS)
+
+    def _snore(self, frame: Frame, cat: int, top: int, left: int) -> None:
+        for step in range(3 if top >= 4 else 1):
+            age = (self._time * 0.22 + cat * 0.37 + step / 3) % 1
+            put(frame, top - 1 - age * min(4, top - 1), left + 3 + 1.4 * np.sin(age * 6),
+                ord("z"), DIM_COLOR)  # fmt: skip
+
+    def _sing(self, frame: Frame, top: int, dt: float) -> None:
+        for note in self._notes:
+            note[0] += dt * self._pace * 2.2
+        self._notes = [note for note in self._notes if note[0] < min(9, top + 1)]
+        for up, column in self._notes:
+            sway = 1.5 * np.sin(up * 0.7)
+            color = STEPS - 2 - round(up)  # they fade away
+            stamp(frame, round(top - 2 - up), round(column + sway), self.NOTE, color)
+
+
 class Visualizer:
     """All pictures. `live` is for sound that is heard the moment it arrives.
 
@@ -1550,9 +1872,10 @@ class Visualizer:
     def __init__(self, live: bool = False) -> None:
         self.mode = MODES[0]
         self.fine = False  # made of dots, where that is possible
+        self.unicode = False  # more than ASCII may be drawn
         kinds = (
             Bars, Waveform, Mirror, Stars, Donut, Horizon, Galaxy, Helix, Fireworks,
-            Train, City, Vinyl, Jellyfish, Sakura, Lanterns, Lofi,
+            Train, City, Vinyl, Jellyfish, Sakura, Lanterns, Lofi, Cats,
         )
         self._modes = {mode: kind() for mode, kind in zip(MODES, kinds, strict=True)}
         for picture in self._modes.values() if live else ():
@@ -1563,6 +1886,8 @@ class Visualizer:
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         picture = self._modes[self.mode]
+        if self.mode == "sakura":
+            picture.fine = self.unicode
         if self.mode not in FINE_MODES:
             return picture.draw(samples, rate, width, height, dt)
         picture.fine = self.fine

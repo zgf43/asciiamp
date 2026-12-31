@@ -91,6 +91,8 @@ _BLOCKS = str.maketrans("#.:-=+*", "\u2588\u2581\u2582\u2583\u2584\u2585\u2586")
 
 # Connected lines, for the pictures drawn with characters.
 _LINES = str.maketrans("|-=_", "\u2502\u2500\u2550\u2581")
+# The cherry tree brings its own dots; around it, petals and stars are round.
+_TREE = _LINES | str.maketrans(".*+", "\u00b7\u2022\u256a")
 
 
 def parse_color(text: str) -> str | None:
@@ -262,9 +264,11 @@ class Look:
             return text.translate(_BLOCKS)
         return text.replace("#", self.fill)
 
-    def draw_lines(self, text: str) -> str:
+    def draw_lines(self, text: str, mode: str) -> str:
         """A piece of a picture that is drawn with characters."""
-        return text.translate(_LINES) if self.unicode else text
+        if not self.unicode:
+            return text
+        return text.translate(_TREE if mode == "sakura" else _LINES)
 
     def css_variables(self) -> dict[str, str]:
         text, background = self["text"], self["background"]

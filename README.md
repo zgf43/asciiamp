@@ -1,16 +1,16 @@
 # asciiamp
 
-**A free terminal music player and visualizer for Windows, drawn in plain text.** Sixteen ASCII
+**A free terminal music player and visualizer for Windows, drawn in plain text.** Seventeen ASCII
 scenes move to the beat of your own songs, or of whatever you play in Spotify, YouTube
 Music and other apps.
 
-![asciiamp playing demo songs in four color themes: a lofi girl with headphones, a cherry tree in bloom, a steam train at night and a jellyfish](demo.gif)
+![asciiamp playing demo songs in four color themes: a cherry tree in bloom under the moon, a choir of cats, a lofi girl with headphones and a steam train at night](demo.gif)
 
 **[Download for Windows](../../releases/latest)**: one file, no installation, no Python.
 On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android).
 
-- **Sixteen visualizers**: a lofi girl who nods to the beat, a train, jellyfish, falling
-  cherry blossom, a spinning record, a night city and [more](#the-visualizer)
+- **Seventeen visualizers**: a choir of cats, a lofi girl who nods to the beat, a train,
+  jellyfish, falling cherry blossom, a spinning record, a night city and [more](#the-visualizer)
 - **Works with Spotify and other apps** too, with the
   [separate visualizer](#the-visualizer-for-other-apps): nothing to connect, no sign-in
 - **Lyrics** that follow the song
@@ -148,7 +148,7 @@ some deliberately broken files, to `demo_music`:
 | `+` / `-` on the numpad | volume |
 | `s` | shuffle on / off |
 | `r` | repeat: off, all, one |
-| `v` | next visualizer; there are sixteen |
+| `v` | next visualizer; there are seventeen |
 | `l` | lyrics on / off |
 | `,` / `.` | show the lyrics half a second earlier / later |
 | `e` | even loudness on / off |
@@ -252,8 +252,9 @@ the player and in the visualizer for other apps:
 - `high` turns `unicode` on by itself. Going back to `ascii` makes everything plain
   again, also the bars and the frames. Song titles always keep their own letters.
 - Made of dots: waveform, stars, donut, horizon, galaxy, helix, fireworks, vinyl and
-  jellyfish. Train, city, sakura, lanterns and lofi are drawn by hand, so they keep
-  their characters and get a sky that glows. Bars and mirror get solid blocks.
+  jellyfish. Train, city, sakura, lanterns, lofi and cats are drawn by hand, so they keep
+  their characters and get a sky that glows. With `unicode`, the cherry tree and the moon
+  in sakura are made of tiny dots too. Bars and mirror get solid blocks.
 - **Empty boxes instead of dots?** Your terminal has no font with these characters.
   Use Windows Terminal, whose usual fonts (Cascadia Mono and Cascadia Code) have all
   of them, or set the detail back to `classic`.
@@ -338,11 +339,13 @@ Only download music you are allowed to save; YouTube's terms restrict it.
 - **Jellyfish**: they swim with the beat, glow when it is loud, and every tentacle
   waves to its own pitch.
 - **Sakura**: a cherry tree in bloom under the moon. Every beat shakes petals
-  loose, and they drift past a shrine gate and settle on the ground.
+  loose, and they drift past a stone lantern and a shrine gate and settle on the ground.
 - **Lanterns**: paper lanterns rise over a mountain lake. One leaves on every beat,
   and each glows with its own pitch.
 - **Lofi**: a girl with headphones nods to the beat by her window, while the city
   outside plays the pitches. The cat does not care.
+- **Cats**: a choir on a fence. Every cat has its own pitch, bass on the left: it sleeps,
+  listens, hums or sings, and the tails swing with the beat. A wider picture gets more cats.
 
 `v` goes through them in this order. The customize window (`c`) also has them,
 and going left there goes back one.
@@ -415,7 +418,7 @@ With Python, start it with `python -m asciiamp.standalone`.
 | `asciiamp/process.py` | runs yt-dlp so that it can always be stopped |
 | `asciiamp/player.py` | playlist order, shuffle, repeat, skipping broken files |
 | `asciiamp/library.py` | finds files, reads tags, search text |
-| `asciiamp/visualizer.py` | FFT and the sixteen pictures; no interface code |
+| `asciiamp/visualizer.py` | FFT and the seventeen pictures; no interface code |
 | `asciiamp/rhythm.py` | hears drum hits, finds the tempo and knows when a beat is due |
 | `asciiamp/listener.py` | hears what the computer plays |
 | `asciiamp/standalone.py` | the visualizer for other apps |
