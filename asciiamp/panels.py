@@ -11,6 +11,7 @@ from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.color import Color
+from textual.filter import ANSIToTruecolor, LineFilter
 from textual.geometry import Region
 from textual.markup import escape
 from textual.message import Message
@@ -24,7 +25,8 @@ from .library import Track, search_key
 from .lyrics import Lyrics, LyricsFinder
 from .player import Player
 from .visualizer import (
-    BAR_MODES, DRAWN_MODES, HIGHLIGHT, MODES, Frame, Visualizer, palette, window_size,
+    BAR_MODES, DRAWN_MODES, FINE_MODES, HIGHLIGHT, MODES,
+    Frame, Halo, Visualizer, palette, window_size,
 )  # fmt: skip
 
 FRAME_RATE = 30  # visualizer frames per second
@@ -142,17 +144,24 @@ class VisualizerView(Widget):
         self._frame: Frame | None = None
         self._last = self._awake = time.perf_counter()
         self._drawn_for: tuple | None = None
-        self._painted: list[list[Style]] = []  # for every row, the styles on its background
+        self._plain: list[Style] = []  # the styles on the usual background
+        self._halo: Halo | None = None  # the light around bright things, in high detail
+        self._lit: dict[int, Style] = {}  # a style for everything it can be painted with
+        self._paint: np.ndarray | None = None
 
     def apply_look(self) -> None:
         look = self.app.look
         faint = Color.parse(look["background"]).blend(Color.parse(look["dim"]), 0.57)
         colors = palette(faint.hex6, *(look[c] for c in ("low", "middle", "high", "peak")))
         self._styles = [Style(color=color) for color in colors]
-        self._painted = []
         if look["visualizer"] in MODES:
             self.visualizer.mode = look["visualizer"]
-        self.visualizer.fine, self.visualizer.unicode = look.fine, look.unicode
+        sky = look["low"] if self.visualizer.mode in DRAWN_MODES else look["background"]
+        self._halo = Halo(look["background"], sky, colors) if look.fine else None
+        self._lit.clear()
+        self._paint = None
+        self._plain = []
+        self.visualizer.unicode = look.unicode
         self.border_title = self.visualizer.mode.upper()
 
     def on_mount(self) -> None:
@@ -167,7 +176,7 @@ class VisualizerView(Widget):
         if not self.display or width < 1 or height < 1 or window_minimized():
             return
         pictures = self.visualizer
-        drawn_for = (width, height, pictures.mode, pictures.fine, pictures.unicode)
+        drawn_for = (width, height, pictures.mode, pictures.unicode)
         if self.engine.playing or drawn_for != self._drawn_for:
             self._drawn_for, self._awake = drawn_for, now
         elif now - self._awake > SETTLE_SECONDS:
@@ -176,43 +185,70 @@ class VisualizerView(Widget):
         samples = self.engine.recent(window_size(rate))
         frame = self.visualizer.draw(samples, rate, width, height, dt)
         old, self._frame = self._frame, frame
+        before = self._paint
+        if self._halo:
+            self._halo.update(frame, dt)
+            self._paint = self._halo.paint(frame)
         # When paused and settled, nothing changes and nothing is redrawn.
         if old is None or old.chars.shape != frame.chars.shape:
             self.refresh()
             return
         changed = (old.chars != frame.chars) | (old.colors != frame.colors)
-        rows = np.flatnonzero(changed.any(axis=1)).tolist()
-        if rows:
-            self.refresh(Region(0, rows[0], width, rows[-1] - rows[0] + 1))
-
-    def _paint(self, height: int) -> None:
-        """In high detail, drawn pictures get a sky that glows softly near the ground."""
-        look, base = self.app.look, self.rich_style
-        glow = look.fine and self.visualizer.mode in DRAWN_MODES
-        night, light = Color.parse(look["background"]), Color.parse(look["low"])
-        self._painted = []
-        for row in range(height):
-            sky = night.blend(light, 0.2 * (row / height) ** 1.5) if glow else None
-            under = base + Style(bgcolor=sky.hex6) if sky else base
-            self._painted.append([under + style for style in self._styles])
+        if self._paint is not None:
+            changed |= True if before is None else before != self._paint
+        rows = np.flatnonzero(changed.any(axis=1))
+        if len(rows):  # of every row only the part that changed: the terminal has less to do
+            # And one more on each side, since corners depend on what is beside them.
+            first = np.maximum(0, changed[rows].argmax(axis=1) - 1)
+            last = np.minimum(width, width + 1 - changed[rows, ::-1].argmax(axis=1))
+            parts = zip(first.tolist(), rows.tolist(), (last - first).tolist())
+            self.refresh(*(Region(x, y, wide, 1) for x, y, wide in parts))
 
     def render_line(self, y: int) -> Strip:
         width, frame = self.size.width, self._frame
         if frame is None or y >= len(frame.chars):
             return Strip.blank(width, self.rich_style)
-        if len(self._painted) != len(frame.chars):
-            self._paint(len(frame.chars))
-        styles = self._painted[y]
-        pieces, look = frame.runs(y), self.app.look
+        look = self.app.look
+        if self._paint is not None and self.visualizer.mode in FINE_MODES:  # dots, drawn as they are
+            pieces = [(frame.chars[y].tobytes().decode("utf-32-le"), 0)]
+        else:
+            pieces = frame.runs(y)
         if self.visualizer.mode in BAR_MODES:
             draw = look.draw_bar
             pieces = [(t if c == HIGHLIGHT else draw(t), c) for t, c in pieces]
         elif self.visualizer.mode in DRAWN_MODES:
-            pieces = [(look.draw_lines(t, self.visualizer.mode), c) for t, c in pieces]
-        segments = [Segment(text, styles[color]) for text, color in pieces]
+            mode = self.visualizer.mode
+            pieces = [(look.draw_lines(t, mode), c) for t, c in pieces]
+        if not self._plain:
+            self._plain = [self.rich_style + style for style in self._styles]
+        if self._paint is not None:
+            segments = self._on_light("".join(text for text, _ in pieces), self._paint[y])
+        else:
+            segments = [Segment(text, self._plain[color]) for text, color in pieces]
         # Right after a resize the frame may still have the old width.
         strip = Strip(segments, frame.chars.shape[1])
-        return strip.adjust_cell_length(width, styles[0])
+        return strip.adjust_cell_length(width, self._plain[0])
+
+    def _on_light(self, text: str, paint: np.ndarray) -> list[Segment]:
+        """A row in high detail, cut wherever something else is painted."""
+        cuts = np.flatnonzero(paint[1:] != paint[:-1]) + 1
+        starts = [0, *cuts.tolist()]
+        segments, lit = [], self._lit
+        for start, end, key in zip(starts, [*starts[1:], len(text)], paint[starts].tolist()):
+            if key not in lit:
+                if len(lit) > 20000:
+                    lit.clear()
+                two, above, below = Halo.unpack(key)
+                color = Style(color=f"#{above:06x}") if two else self._styles[above]
+                lit[key] = color + Style(bgcolor=f"#{below:06x}")
+            # The upper half of a character in one color, on a background of the other.
+            part = "\u2580" * (end - start) if key >> 48 else text[start:end]
+            segments.append(Segment(part, lit[key]))
+        return segments
+
+    def get_line_filters(self) -> list[LineFilter]:
+        """Without the search for terminal colors: there are none in here."""
+        return [f for f in super().get_line_filters() if not isinstance(f, ANSIToTruecolor)]
 
 
 class TrackList(Widget):

@@ -7,6 +7,7 @@ coming back therefore never loses them.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from textual.color import Color, ColorParseError
 
@@ -90,9 +91,33 @@ SYMBOLS = {
 _BLOCKS = str.maketrans("#.:-=+*", "\u2588\u2581\u2582\u2583\u2584\u2585\u2586")
 
 # Connected lines, for the pictures drawn with characters.
-_LINES = str.maketrans("|-=_", "\u2502\u2500\u2550\u2581")
-# The cherry tree brings its own dots; around it, petals and stars are round.
-_TREE = _LINES | str.maketrans(".*+", "\u00b7\u2022\u256a")
+_LINES = str.maketrans("|-=_/\\.*", "\u2502\u2500\u2550\u2581\u2571\u2572\u00b7\u2022")
+# What else every picture is made of. Dots and a few symbols it brings itself.
+_SYMBOLS = {
+    "train": str.maketrans("+#^>", "\u256a\u25a0\u25b2\u25ba"),
+    "city": str.maketrans("#o<>", "\u25a0\u25cf\u25c4\u25ba"),
+    "sakura": str.maketrans("+", "\u256a"),
+    "lanterns": str.maketrans(":%~", "\u2821\u2895\u2248"),
+    "lofi": str.maketrans("#@", "\u28b7\u25cf"),
+    "cats": str.maketrans(":%#ow*<>", "\u2821\u2895\u28b7\u25cf\u03c9\u25cf\u25c4\u25ba"),
+}
+# Corners, where a dot or a quote touches a line. A cat's whiskers are three lines.
+_ROUND = {
+    r"(?<!-)\.(?=-)": "\u256d", r"(?<=-)\.(?!-)": "\u256e",
+    r"'(?=-)": "\u2570", r"(?<=-)'": "\u256f",
+}  # fmt: skip
+_CORNERS = {
+    "lanterns": _ROUND,
+    "lofi": _ROUND,
+    "cats": _ROUND | {r"(?<=\()=(?!=)|(?<!=)=(?=\))": "\u2261"},
+}
+
+
+@lru_cache(maxsize=4096)  # the same few pieces come again and again
+def _drawn(text: str, mode: str) -> str:
+    for shape, symbol in _CORNERS.get(mode, {}).items():
+        text = re.sub(shape, symbol, text)
+    return text.translate(_LINES | _SYMBOLS[mode])
 
 
 def parse_color(text: str) -> str | None:
@@ -252,7 +277,7 @@ class Look:
 
     @property
     def fine(self) -> bool:
-        """Whether pictures are drawn with dots and fading colors."""
+        """Whether colors fade, and the sky in pictures glows."""
         return self.unicode and self.options["detail"] == "high"
 
     def symbol(self, name: str) -> str:
@@ -266,9 +291,7 @@ class Look:
 
     def draw_lines(self, text: str, mode: str) -> str:
         """A piece of a picture that is drawn with characters."""
-        if not self.unicode:
-            return text
-        return text.translate(_TREE if mode == "sakura" else _LINES)
+        return _drawn(text, mode) if self.unicode else text
 
     def css_variables(self) -> dict[str, str]:
         text, background = self["text"], self["background"]

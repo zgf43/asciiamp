@@ -10,7 +10,7 @@ from asciiamp.look import (
 )
 from asciiamp.player import Player
 from asciiamp.ui import AsciiAmp, CustomizeScreen, VisualizerView
-from asciiamp.visualizer import FINE_MODES, MODES
+from asciiamp.visualizer import MODES
 from test_ui import screen_text, settle
 
 
@@ -301,16 +301,16 @@ def test_symbols_are_equally_wide():
         assert cell_len(plain[name]) == cell_len(nice[name]) == len(nice[name])
 
 
-async def test_detail_shows_at_once_while_paused(app, player):
+async def test_unicode_shows_at_once_while_paused(app, player):
     app.look.options["visualizer"] = "vinyl"
     async with app.run_test(size=(80, 30)) as pilot:
         view = app.query_one(VisualizerView)
         if player.engine.playing:
             player.toggle()
         view.advance()
-        for detail, dotted in (("high", True), ("classic", False)):
+        for characters, dotted in (("unicode", True), ("ascii", False)):
             view._awake -= 60  # it has come to rest long ago
-            app.look._choose("detail", detail)
+            app.look._choose("characters", characters)
             app.look_changed()
             view.advance()
             await settle(pilot)
@@ -338,8 +338,8 @@ async def test_every_picture_in_unicode(app, player, mode, detail):
             lines = screen_text(app).splitlines()
             assert {cell_len(line) for line in lines} == {size[0]}
         picture = "".join(s.text for y in range(view.size.height) for s in view.render_line(y))
-        is_dots = any("\u2800" < c <= "\u28ff" for c in picture)
-        assert is_dots == (mode == "sakura" or detail == "high" and mode in FINE_MODES)
+        drawn = picture.replace(" ", "")
+        assert sum(not c.isascii() for c in drawn) > 0.6 * len(drawn)  # not only a few lines
         app.look._choose("characters", "ascii")
         app.look_changed()
         await settle(pilot)
@@ -351,4 +351,40 @@ def test_petals_are_round_in_unicode():
     assert look.draw_lines("*|.", "sakura") == "*|."
     look._choose("characters", "unicode")
     assert look.draw_lines("*|.", "sakura") == "\u2022\u2502\u00b7"
-    assert look.draw_lines("*|.", "lofi") == "*\u2502."
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("detail", OPTIONS["detail"])
+async def test_what_is_sent_makes_the_whole_picture(app, player, monkeypatch, mode, detail):
+    app.look.options["visualizer"] = mode
+    app.look._choose("characters", "unicode")
+    app.look._choose("detail", detail)
+    async with app.run_test(size=(90, 30)) as pilot:
+        view = app.query_one(VisualizerView)
+        await settle(pilot)
+
+        def cells(y):
+            # The color of an empty spot cannot be seen.
+            return [(c, s.style.bgcolor, c != " " and s.style.color)
+                    for s in view.render_line(y) for c in s.text]  # fmt: skip
+
+        sent = []
+        monkeypatch.setattr(view, "refresh", lambda *regions, **_: sent.extend(regions))
+        shown = [cells(y) for y in range(view.size.height)]
+        for _ in range(60):
+            player.engine.pull(1470)
+            view._last -= 0.033
+            view.advance()
+            for x, y, wide, _ in sent:
+                shown[y][x : x + wide] = cells(y)[x : x + wide]
+            sent.clear()
+            assert shown == [cells(y) for y in range(view.size.height)]
+
+
+def test_symbols_know_what_is_beside_them():
+    look = Look()
+    look._choose("characters", "unicode")
+    assert look.draw_lines(" .---. ", "lanterns") == " \u256d\u2500\u2500\u2500\u256e "
+    assert look.draw_lines("'-._", "cats") == "\u2570\u2500\u256e\u2581"
+    assert look.draw_lines("-.-", "lofi") == "\u2500\u00b7\u2500"  # the eyes and nose of a cat
+    assert look.draw_lines("(=  ==", "cats") == "(\u2261  \u2550\u2550"  # whiskers, stripes

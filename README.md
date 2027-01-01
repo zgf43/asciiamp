@@ -17,14 +17,15 @@ On your phone: [asciiamp for Android](https://github.com/zgf43/asciiamp-android)
 - **Playlists**, search, media keys, and a shuffle that keeps songs by one artist apart
 - **Even loudness**, so that you don't have to reach for the volume
 - **Ten color themes**, and every color can be your own
-- **Plain ASCII or high detail**: [your choice](#high-detail), with fading colors and
-  pictures made of tiny dots
+- **Plain ASCII or high detail**: [your choice](#high-detail), with pictures made
+  of tiny dots and a soft glow around everything bright
 - **Song search and download** with yt-dlp, without leaving the player
 - **No ads, no accounts, no tracking**, and all the code is here
 
-The same player in [high detail](#high-detail), new in 1.4.0. Press `c` to turn it on:
+The same player in [high detail](#high-detail), where everything bright glows, new in
+1.7.0. Press `c` to turn it on:
 
-![asciiamp in high detail, drawn with tiny dots in four color themes: a drive towards the sun, a spiral galaxy, a turning donut and a jellyfish](high-detail.gif)
+![asciiamp in high detail, glowing softly in four color themes: a steam train under the moon, a jellyfish, a choir of cats and bars](high-detail.gif)
 
 If you like it, a star helps other people find it.
 
@@ -245,21 +246,23 @@ the player and in the visualizer for other apps:
 | Row | Choice | What you get |
 |---|---|---|
 | characters | `ascii` | plain text only |
-| | `unicode` | real symbols, thin lines, solid bars and round frames |
-| detail | `classic` | the pictures drawn with characters |
-| | `high` | fading colors, and pictures made of tiny dots, up to 8 times finer |
+| | `unicode` | every picture drawn with tiny dots or real symbols, thin lines, solid bars and round frames |
+| detail | `classic` | plain colors |
+| | `high` | light: everything bright glows softly on what is around it, and colors fade |
 
 - `high` turns `unicode` on by itself. Going back to `ascii` makes everything plain
   again, also the bars and the frames. Song titles always keep their own letters.
-- Made of dots: waveform, stars, donut, horizon, galaxy, helix, fireworks, vinyl and
-  jellyfish. Train, city, sakura, lanterns, lofi and cats are drawn by hand, so they keep
-  their characters and get a sky that glows. With `unicode`, the cherry tree and the moon
-  in sakura are made of tiny dots too. Bars and mirror get solid blocks.
+- In `unicode`, waveform, stars, donut, horizon, galaxy, helix, fireworks, vinyl and
+  jellyfish are made of tiny dots, up to 8 times finer. Train, city, sakura, lanterns,
+  lofi and cats mix dots for moons, hills and blossom with lines, round corners and
+  symbols. Bars and mirror get solid blocks.
+- With `high`, the moon lights up the sky, lanterns warm the night and bars shine, each
+  in its own color. The light changes slowly and never flashes.
 - **Empty boxes instead of dots?** Your terminal has no font with these characters.
   Use Windows Terminal, whose usual fonts (Cascadia Mono and Cascadia Code) have all
-  of them, or set the detail back to `classic`.
+  of them, or set the characters back to `ascii`.
 - It needs a little more of your processor. The heaviest picture, the jellyfish, took
-  about 6% of one core instead of 3% when I measured it, without the terminal's own work.
+  about 9% of one core instead of 7% when I measured it. The terminal itself took 1 to 3%.
 
 ## Shuffle
 

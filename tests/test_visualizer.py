@@ -7,7 +7,7 @@ import soundfile as sf
 from asciiamp.engine import TAP_FRAMES
 from asciiamp.rhythm import Hit
 from asciiamp.visualizer import (
-    FINE_MODES, HIGHLIGHT, MODES, SPACE, Bars, Spectrum, Visualizer, Waveform, blank, dots,
+    FINE_MODES, HIGHLIGHT, MODES, SPACE, Bars, Halo, Spectrum, Visualizer, Waveform, blank, dots,
     window_size,
 )
 
@@ -101,7 +101,7 @@ def test_every_mode_fits_every_size_in_ascii(mode, size):
 def test_dots_fit_every_size(mode, size):
     width, height = size
     visualizer = of(mode)
-    visualizer.fine = True
+    visualizer.unicode = True
     noise = np.random.default_rng(0).normal(size=4096).astype(np.float32)
     for samples in (noise, noise * 0, tone(100), noise * 100):
         frame = visualizer.draw(samples, 44100, width, height, DT)
@@ -112,7 +112,7 @@ def test_dots_fit_every_size(mode, size):
         for row in range(height):
             text = "".join(piece for piece, _ in frame.runs(row))
             assert text == "".join(map(chr, frame.chars[row]))
-    visualizer.fine = False  # and back
+    visualizer.unicode = False  # and back
     assert visualizer.draw(noise, 44100, width, height, DT).chars.max() < 127
 
 
@@ -174,6 +174,64 @@ def test_the_cherry_tree_in_dots(size, music):
         "".join(text for row in range(size[1]) for text, _ in frame.runs(row))
     if size[0] > 90:
         assert light[-1] > 0.05 and np.abs(np.diff(light[30:])).max() < 0.02  # calm
+
+
+@pytest.mark.parametrize("mode", ["train", "city", "lanterns", "lofi", "cats"])
+@pytest.mark.parametrize("size", [(1, 1), (2, 1), (1, 9), (7, 3), (76, 7), (96, 23), (240, 60)])
+def test_drawn_pictures_switch_to_unicode_and_back(mode, size):
+    visualizer = of(mode)
+    noise = np.random.default_rng(0).normal(size=4096).astype(np.float32)
+    for unicode in (False, True, False):
+        visualizer.unicode = unicode
+        for samples in (noise, noise * 0, tone(100)) * 4:
+            frame = visualizer.draw(samples, 44100, *size, DT)
+            assert frame.chars.shape == frame.colors.shape == size[::-1]
+            assert frame.colors.max() <= HIGHLIGHT
+            assert unicode or frame.chars.dtype == np.uint8
+            for row in range(size[1]):
+                text = "".join(piece for piece, _ in frame.runs(row))
+                assert text == "".join(map(chr, frame.chars[row]))
+
+
+def channels(under):
+    return np.stack([under >> 16, under >> 8 & 255, under & 255], axis=-1)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_light_is_calm_and_fits_every_size(mode, music):
+    song, rate = sf.read(music / "02.flac", dtype="float32")
+    song, visualizer = song.mean(axis=1), of(mode)
+    visualizer.unicode = True
+    halo = Halo("#101010", "#101010", ["#404040", *["#40ff40"] * 16, "#ffffff"])
+    for size in [(1, 1), (7, 3), (92, 28)]:
+        light = []
+        for at in range(0, len(song) - 4096, rate // 30):
+            frame = visualizer.draw(song[at : at + 4096], rate, *size, DT)
+            halo.update(frame, DT)
+            light.append(channels(halo.under))
+            assert halo.under.shape == (2 * size[1], size[0])
+            assert halo.paint(frame).shape == size[::-1]
+    light = np.array(light[30:])
+    assert light.max() < 0x10 + 0.27 * 255  # letters stay easy to read
+    assert np.abs(np.diff(light.mean(axis=(1, 2, 3)))).max() < 3  # of 255: it never flashes
+
+
+def test_light_is_around_what_is_bright():
+    frame = blank(40, 11)
+    halo = Halo("#101010", "#101010", ["#404040", *["#40ff40"] * 16, "#ff0000"])
+    for _ in range(60):
+        halo.update(frame, DT)
+    assert (halo.under == 0x101010).all()
+    frame.chars[4:7, 8:12], frame.colors[4:7, 8:12] = ord("#"), HIGHLIGHT
+    for _ in range(60):
+        halo.update(frame, DT)
+    red, green, _ = np.moveaxis(channels(halo.under), -1, 0)
+    assert red[11, 10] > red[11, 15] > red[11, 20] > 0x10 and halo.under[11, 39] == 0x101010
+    assert green.max() <= 0x10
+    two, above, below = halo.unpack(int(halo.paint(frame)[2, 10]))  # an empty spot over it
+    assert two and above == halo.under[4, 10] and below == halo.under[5, 10] > above
+    two, color, _ = halo.unpack(int(halo.paint(frame)[5, 10]))
+    assert not two and color == HIGHLIGHT
 
 
 def of(mode):

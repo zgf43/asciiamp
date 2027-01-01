@@ -21,7 +21,7 @@ MODES = (
 )
 BAR_MODES = ("bars", "mirror")  # these can be drawn in other bar styles
 DRAWN_MODES = ("train", "city", "sakura", "lanterns", "lofi", "cats")  # made of characters
-# The others can also be made of dots, 2 by 4 in every character. For these it says
+# In unicode, the others are made of dots, 2 by 4 in every character. For these it says
 # which characters stand for less light, from dark to bright; all others are fully lit.
 FINE_MODES = {
     "waveform": b" -",
@@ -75,9 +75,11 @@ class Frame(NamedTuple):
         return [(text[a:b], int(colors[a])) for a, b in zip(cuts, cuts[1:])]
 
 
-def blank(width: int, height: int) -> Frame:
+def blank(width: int, height: int, fine: bool = False) -> Frame:
+    """An empty picture, where `fine` ones have room for more than ASCII."""
     return Frame(
-        np.full((height, width), SPACE, np.uint8), np.zeros((height, width), np.uint8)
+        np.full((height, width), SPACE, "<u4" if fine else np.uint8),
+        np.zeros((height, width), np.uint8),
     )
 
 
@@ -85,6 +87,13 @@ def blank(width: int, height: int) -> Frame:
 # still, so it does not flicker.
 _ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 _BITS = np.array([[1, 8], [2, 16], [4, 32], [64, 128]], np.uint32)  # as Unicode has them
+_LEVEL = np.array([0x2809, 0x2812, 0x2824, 0x28C0])  # a flat line of dots, from high to low
+
+
+def _pack(lit: np.ndarray) -> np.ndarray:
+    """The dots of every character, from 2 by 4 points for each."""
+    height, width = lit.shape[0] // 4, lit.shape[1] // 2
+    return (lit.reshape(height, 4, width, 2) * _BITS[:, None]).sum(axis=(1, 3), dtype=np.uint32)
 
 
 @lru_cache(maxsize=len(FINE_MODES))
@@ -101,10 +110,101 @@ def dots(frame: Frame, ramp: bytes) -> Frame:
     """A picture made of dots, from one with 2 by 4 characters for each of its own."""
     height, width = frame.chars.shape[0] // 4, frame.chars.shape[1] // 2
     order = np.tile((_ORDER + 0.5) / 16, (height, width // 2 + 1))[:, : 2 * width]
-    lit = (_brightness(ramp)[frame.chars] > order).reshape(height, 4, width, 2)
-    chars = (lit * _BITS[:, None]).sum(axis=(1, 3), dtype=np.uint32)
-    colors = (lit * frame.colors.reshape(lit.shape)).max(axis=(1, 3))
+    lit = _brightness(ramp)[frame.chars] > order
+    chars = _pack(lit)
+    colors = (lit * frame.colors).reshape(height, 4, width, 2).max(axis=(1, 3))
     return Frame(np.where(chars, chars + 0x2800, SPACE).astype("<u4"), colors)
+
+
+class Halo:
+    """Light that bright things shed on what is around them, in their own color.
+
+    It follows the picture slowly, so that it is calm for the eyes.
+    """
+
+    STRONGEST = 0.26  # the share of light in a background
+    STEP = 0.1  # seconds; often enough for something this slow
+    FADE = 0.45
+    FINE = 100  # steps from no light to nothing but light
+
+    def __init__(self, night: str, ground: str, colors: list[str]) -> None:
+        """The colors of the background, of the sky low over the ground, and the palette."""
+        rgb = np.array([list(bytes.fromhex(c[1:])) for c in (night, ground, *colors)], float)
+        self._night, self._ground, self._colors = rgb[0], rgb[1], rgb[2:]
+        # The background as 0xrrggbb: for both halves of every character, and for all of it.
+        self.under: np.ndarray | None = None
+        self._whole: np.ndarray | None = None
+        self._light = np.zeros((0, 0, 4))  # red, green, blue and how much of it
+        self._waited = 0.0
+
+    def _prepare(self, height: int, width: int) -> None:
+        self._light = np.zeros((2 * height, width, 4))
+        self._waited = self.STEP
+        rows, columns = np.arange(height), np.arange(width)
+        halves = (np.arange(2 * height) - 0.5) / 2  # the middle of each, in rows
+
+        def spread(to: np.ndarray, source: np.ndarray, reach: float) -> np.ndarray:
+            away = np.subtract.outer(to, source) / reach
+            return np.exp(-0.5 * away**2) / (reach * 2.5)
+
+        self._down, self._across = spread(halves, rows, 2.3), spread(columns, columns, 4.8)
+        low = 0.2 * (np.arange(2 * height) / (2 * height))[:, None, None] ** 1.5
+        self._sky = self._night + (self._ground - self._night) * low
+
+    def update(self, frame: Frame, dt: float) -> None:
+        height, width = frame.chars.shape
+        if self._light.shape[:2] != (2 * height, width):
+            self._prepare(*frame.chars.shape)
+        self._waited += dt
+        if self._waited < self.STEP:
+            return
+        chars = frame.chars
+        ink = np.select([chars == SPACE, chars == ord("#")], [0, 1], 0.45)  # "#" is solid
+        made_of_dots = chars > 0x2800
+        ink[made_of_dots] = np.bitwise_count(chars[made_of_dots] & 0xFF) / 8
+        ink *= np.where(frame.colors == DIM_COLOR, 0.25, 0.55 + 0.45 * frame.colors / HIGHLIGHT)
+        source = np.concatenate([self._colors[frame.colors], np.ones((*chars.shape, 1))], axis=2)
+        source *= ink[:, :, None]
+        spread = np.einsum("ab,bcd->acd", self._down, source, optimize=True)
+        spread = np.einsum("ab,cbd->cad", self._across, spread, optimize=True)
+        self._light += (spread - self._light) * (1 - np.exp(-self._waited / self.FADE))
+        self._waited = 0.0
+        much = self._light[:, :, 3:]
+        color = self._light[:, :, :3] / np.maximum(much, 1e-6)
+        share = self.STRONGEST * (1 - np.exp(-2.2 * much))
+        # In steps too small to see. Every place where something changes costs work, so the
+        # three colors change together, and so do the halves of a character.
+        color = np.rint((color[::2] + color[1::2]) / 64) * 32
+        whole = np.rint((share[::2] + share[1::2]) / 2 * self.FINE) / self.FINE
+        slant = np.rint((share[1::2] - share[::2]) * self.FINE) / self.FINE / 2
+        sky = (self._sky[::2] + self._sky[1::2]) / 2
+        tilt = (self._sky[1::2] - self._sky[::2]) / 2
+
+        def mixed(share: np.ndarray, sky: np.ndarray) -> np.ndarray:
+            rgb = np.rint(sky + (color - sky) * np.maximum(share, 0))
+            return np.clip(rgb, 0, 255).astype(int) @ (1 << 16, 1 << 8, 1)
+
+        self._whole = mixed(whole, sky)
+        self.under = np.stack([mixed(whole - slant, sky - tilt), mixed(whole + slant, sky + tilt)], axis=1)
+        self.under = self.under.reshape(-1, self.under.shape[2])
+
+    def paint(self, frame: Frame) -> np.ndarray:
+        """What every character is painted with, as one number: see `unpack`.
+
+        Empty spots can show two colors, one above the other.
+        """
+        empty = frame.chars == SPACE
+        solid = np.where(empty, 0, np.arange(empty.shape[1]))
+        # As in `Frame.runs`, an empty spot takes on the color before it.
+        colors = np.take_along_axis(frame.colors, np.maximum.accumulate(solid, axis=1), axis=1)
+        top, bottom = self.under[::2], self.under[1::2]
+        two = (1 << 48) + (top << 24) + bottom
+        return np.where(empty & (top != bottom), two, (colors.astype(int) << 24) + self._whole)
+
+    @staticmethod
+    def unpack(paint: int) -> tuple[bool, int, int]:
+        """Whether it is an empty spot in two colors, what is on it (or above), and below."""
+        return paint >> 48 > 0, paint >> 24 & 0xFFFFFF, paint & 0xFFFFFF
 
 
 def window_size(rate: int) -> int:
@@ -726,6 +826,20 @@ def put(frame: Frame, row, column, char, color) -> None:
     frame.colors[row, column] = color
 
 
+@lru_cache(maxsize=4)
+def _crescent(size: float) -> np.ndarray:
+    """A young moon made of dots, `size` rows from its middle to its edge."""
+    y = (np.arange(4 * int(np.ceil(2 * size)))[:, None] + 0.5) / 4 / size - 1
+    x = (np.arange(2 * int(np.ceil(4.2 * size))) + 0.5) / 4.2 / size - 1
+    return _pack((np.hypot(x, y) < 1) & (np.hypot(x - 0.6, y + 0.25) > 0.95))
+
+
+def hang_moon(frame: Frame, top: int, left: int, size: float) -> None:
+    bits = _crescent(size)
+    row, column = np.nonzero(bits)
+    put(frame, top + row, left + column, 0x2800 + bits[row, column], HIGHLIGHT)
+
+
 class Train:
     """A night train. The song draws the hills it passes, and lights its windows."""
 
@@ -763,6 +877,7 @@ class Train:
         ),
     )
     SMOKE = 2.4  # seconds until a puff is gone
+    fine = False  # whether more than ASCII may be drawn
 
     def __init__(self) -> None:
         self.spectrum = Spectrum()
@@ -804,8 +919,10 @@ class Train:
             self._steam = 0.0
             self._puffs.append([0.0, 0.22])
 
-        if self._sky is None or self._sky.chars.shape != (height, width):
-            self._sky = blank(width, height)
+        empty = blank(width, height, self.fine)
+        old = self._sky
+        if old is None or old.chars.shape != empty.chars.shape or old.chars.dtype != empty.chars.dtype:
+            self._sky = empty
             self._draw_sky(self._sky)
         frame = Frame(self._sky.chars.copy(), self._sky.colors.copy())
         rail = height - 1
@@ -844,9 +961,12 @@ class Train:
         rng = np.random.default_rng(3)  # the same stars every time
         stars = max(1, width * height // 60)
         put(frame, rng.integers(0, max(1, height * 2 // 3), stars),
-            rng.integers(0, width, stars), np.where(np.arange(stars) % 6, ord("."), ord("+")),
-            DIM_COLOR)
+            rng.integers(0, width, stars),
+            np.where(np.arange(stars) % 6, ord("."), ord("*" if self.fine else "+")), DIM_COLOR)
         size = min(height * 0.16, width * 0.05)
+        if self.fine:
+            hang_moon(frame, 1 if height > 4 else 0, int(width * 0.14 - 2.1 * size), size)
+            return
         y = np.arange(height)[:, None] - size - 0.5
         x = (np.arange(width) - width * 0.14) / 2.1
         moon = np.hypot(x, y) < size
@@ -871,7 +991,8 @@ class Train:
         grass &= y < ground + (2 if trees else 0)
         frame.chars[grass] = ord(",") if trees else ord(".")
         frame.colors[grass] = color if trees else DIM_COLOR
-        marks = np.frombuffer(b"'~-_", np.uint8)[((top - row) * 4).astype(int)]
+        marks = _LEVEL if self.fine else np.frombuffer(b"'~-_", np.uint8)
+        marks = marks[((top - row) * 4).astype(int)]
         shade = color + np.clip(smooth * 1.3, 0, 1) * (STEPS // 2)
         put(frame, row, x, marks, shade)
         if trees and height >= 10:
@@ -893,6 +1014,8 @@ class Train:
         tall = np.exp(-((y / size) ** 2)) * (1 - old) ** 1.3
         cloud = tall.T @ np.exp(-((x / (size * 1.5)) ** 2))  # all puffs together
         looks = np.frombuffer(b" .:+oO@", np.uint8)
+        if self.fine:
+            looks = np.array([SPACE, 0x2802, 0x2822, 0x2856, 0x2876, 0x28F6, 0x28FF])
         light = np.clip(cloud * 1.1, 0, 0.999)
         seen = light > 0.15
         frame.chars[seen] = looks[(light * len(looks)).astype(int)][seen]
@@ -940,7 +1063,7 @@ class Train:
         row, columns = panes
         pane = np.arange(len(columns)) // (2 if large else 1)
         level = levels[pane * 32 // (pane[-1] + 1)]
-        mark = np.select([level > 0.65, level > 0.35], [ord("#"), ord("o")], ord("."))
+        mark = np.select([level > 0.65, level > 0.35], [ord("#"), ord("#" if self.fine else "o")], ord("."))
         color = np.where(level > 0.65, HIGHLIGHT, np.where(level > 0.35, STEPS // 2 + 1, DIM_COLOR))
         put(frame, row, columns, mark, color)
 
@@ -949,6 +1072,7 @@ class City:
     """A skyline at night: every building is a pitch, every beat brings a car."""
 
     CROSSING = 2.5  # seconds a car needs
+    fine = False  # whether more than ASCII may be drawn
 
     def __init__(self) -> None:
         self.spectrum = Spectrum()
@@ -988,7 +1112,7 @@ class City:
                 self._beats += 1
                 self._cars.append([0.0, 1 if self._beats % 2 else -1])
 
-        frame = blank(width, height)
+        frame = blank(width, height, self.fine)
         frame.chars[self._stars] = ord(".")
         road = 2 if height >= 6 else 0
         ground = height - road
@@ -1002,13 +1126,13 @@ class City:
         wall = solid & edge
         frame.chars[wall] = ord("|")
         frame.colors[wall] = paint[wall]
-        roof = (up == rows) & (self._inside < self._wide - 1) & ~edge
+        roof = (up == rows) & (self._inside < self._wide - 1) & (self.fine | ~edge)
         frame.chars[roof] = ord("_")
         frame.colors[roof] = paint[roof]
         window = solid & ~edge & (self._inside % 2 == 0) & (up % 2 == 1)
         lit = window & (self._curtain < level)
         frame.chars[window] = ord(".")
-        frame.chars[lit] = ord("o")
+        frame.chars[lit] = ord("#" if self.fine else "o")
         frame.colors[lit] = HIGHLIGHT
         if road:
             frame.chars[ground] = ord("=")
@@ -1154,8 +1278,13 @@ class Jellyfish(Picture):
         row = np.where(mark > 0, rim + 1 + down, -1)
         put(frame, row, column, mark, color)
 
-        y = rim - np.arange(height)[:, None]
-        x = (np.arange(width) - center) / (1.05 * self.tall)
+        # The bell, only where it is: that is a small part of the picture.
+        reach = 1.05 * self.tall * wide
+        top, left = max(0, int(rim - size)), max(0, int(center - reach))
+        frame = Frame(*(part[top : int(rim) + 2, left : int(center + reach) + 2] for part in frame))
+        rows, columns = (np.arange(n) + at for n, at in zip(frame.chars.shape, (top, left)))
+        y = rim - rows[:, None]
+        x = (columns - center) / (1.05 * self.tall)
         out = np.hypot(x / wide, np.maximum(y, 0) / size)
         bell = (out <= 1) & (y > -0.5)
         glow = np.clip(0.25 + 0.75 * out**3 + 0.5 * self._pulse * (1 - out), 0, 1)
@@ -1163,7 +1292,7 @@ class Jellyfish(Picture):
         frame.chars[bell] = SHADES[1:][(light * (len(SHADES) - 1)).astype(int)][bell]
         frame.colors[bell] = (1 + np.clip(0.3 * out + loud, 0, 1) * (STEPS - 1))[bell]
         hem = bell & (y <= 0.5 * self.down)
-        frame.chars[hem] = np.where(np.arange(width) % 2, ord("~"), ord("-"))[None].repeat(height, 0)[hem]
+        frame.chars[hem] = np.broadcast_to(np.where(columns % 2, ord("~"), ord("-")), hem.shape)[hem]
         spot = bell & (out < 0.75) & ~hem
         spot &= (np.round(x * 2 / self.down).astype(int) % 5 == 0)
         spot &= np.round(y / self.down).astype(int) % (3 if self.fine else 2) == 0
@@ -1189,6 +1318,8 @@ class Scene:
     """What the quiet pictures share: pitches, beats, and a pace set by the music."""
 
     BANDS = 24
+    fine = False  # whether more than ASCII may be drawn
+    MOON = ("  _..", ".' .'", "|  | ", "'. '.", "  '``")
 
     def __init__(self) -> None:
         self.spectrum = Spectrum()
@@ -1211,6 +1342,12 @@ class Scene:
         if beats:
             self._pulse = 1.0
         return beats
+
+    def _moon(self, frame: Frame, top: int, left: int) -> None:
+        if self.fine:
+            hang_moon(frame, top, left, 1.9)
+        else:
+            stamp(frame, top, left, self.MOON, HIGHLIGHT)
 
     def _nodding(self) -> bool:
         """Whether heads are down: lowest right on the beat."""
@@ -1251,7 +1388,6 @@ class Sakura(Scene):
 
     def __init__(self) -> None:
         super().__init__()
-        self.fine = False  # made of dots
         self._rng = np.random.default_rng(4)
         self._petals = np.full((3, self.PETALS), -9.0)  # row, column, flutter
         self._next = 0
@@ -1276,11 +1412,6 @@ class Sakura(Scene):
         """The mean of the 2 by 4 points of every character."""
         height, width = len(points) // 4, points.shape[1] // 2
         return points.reshape(height, 4, width, 2).mean(axis=(1, 3))
-
-    @staticmethod
-    def _bits(points: np.ndarray) -> np.ndarray:
-        height, width = len(points) // 4, points.shape[1] // 2
-        return (points.reshape(height, 4, width, 2) * _BITS[:, None]).sum(axis=(1, 3), dtype=np.uint32)
 
     def _plant(self, width: int, height: int, rng) -> None:
         root = 0.69 * width
@@ -1345,7 +1476,7 @@ class Sakura(Scene):
         self._bit = _BITS[row % 4, column % 2].astype(float)
         self._many = np.bincount(self._cell, minlength=width * height)
         self._wood = self._cells(wood & ~bloom)
-        self._wood_bits = self._bits(wood & ~bloom & (self._order < 0.8))
+        self._wood_bits = _pack(wood & ~bloom & (self._order < 0.8))
         self._lean = lean.reshape(height, 4, width, 2).max(axis=(1, 3))
         full = self._many.reshape(height, width) > 2
         self._twigs = np.argwhere(full & (np.arange(height)[:, None] > base - 0.68 * tall)).astype(float)
@@ -1359,7 +1490,7 @@ class Sakura(Scene):
             sea = np.hypot(u - across, v - down) < wide
             light = np.where(sea & (light > 0), 0.5, light)
         self._moon = self._cells(light)
-        self._moon_bits = self._bits(light > self._order)
+        self._moon_bits = _pack(light > self._order)
 
     def _shake(self, beats: list[Hit], width: int, height: int, dt: float) -> None:
         for beat in beats:
@@ -1379,9 +1510,7 @@ class Sakura(Scene):
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         self._prepare(width, height)
         self._shake(self._listen(samples, rate, dt), width, height, dt)
-        frame = blank(width, height)
-        if self.fine:
-            frame = Frame(frame.chars.astype("<u4"), frame.colors)
+        frame = blank(width, height, self.fine)
         frame.chars[self._stars] = ord(".")
         self._show_moon(frame)
         if height >= 20 and width >= 60:
@@ -1519,15 +1648,19 @@ class Lanterns(Scene):
             one[1] += dt * self._pace * (0.075 + 0.03 * one[2])
         self._sky = [one for one in self._sky if one[1] < 1.35][-28:]
 
-        frame = blank(width, height)
+        frame = blank(width, height, self.fine)
         frame.chars[self._stars] = ord(".")
         y, x = np.arange(height)[:, None], np.arange(width)
-        top = np.round(self._slope).astype(int)
+        top = (np.floor if self.fine else np.round)(self._slope).astype(int)
         frame.chars[(y >= top) & (y < self._shore)] = SPACE
         tilt = np.gradient(self._slope) if width > 1 else np.zeros(width)
         side = np.select([tilt < -0.3, tilt > 0.3], [ord("/"), ord("\\")], ord("_"))
+        if self.fine:  # a slope that dots can follow
+            level = _LEVEL[((self._slope - top) * 4).astype(int)]
+            side = np.where(np.abs(tilt) < 0.6, level, side)
         snow = (y > top) & (y < self._snow) & (y < self._shore)
-        frame.chars[snow] = np.where((x + y) % 3, ord(":"), ord("'")).astype(np.uint8)[snow]
+        flakes = 0x2895 if self.fine else np.where((x + y) % 3, ord(":"), ord("'"))
+        frame.chars[snow] = np.broadcast_to(flakes, snow.shape)[snow]
         frame.colors[snow] = HIGHLIGHT
         put(frame, top, x, side, np.where(top < self._snow, HIGHLIGHT, 4))
 
@@ -1551,6 +1684,8 @@ class Lanterns(Scene):
             warm = 9 + round(6 * min(1.0, 0.25 + 0.6 * level + 0.5 * flare))
             glow = "%" if level + flare > 0.75 else ":" if level > 0.25 else "."
             shown = tuple(line.replace("`", glow) for line in lines[: self._shore - row])
+            if self.fine:
+                shown = tuple(line.replace("'*'", "\u2570*\u256f") for line in shown)
             stamp(frame, row, left, shown, warm)
             flame = lines[-1].index("*")
             if row + len(lines) <= self._shore:
@@ -1588,7 +1723,6 @@ class Lofi(Scene):
     OPEN, SHUT = (("/@@\\", "\\@'/"), ("````", "\\__/"))
     FACE = (" .-~~~-. ", "[|/`|`\\|]", "[|EE`EE|]", " \\``u``/ ", "  '---'  ")
     CAT = ("  /\\_/\\       ", " (`-.-`)____  ", "  \\`'`/`````) ", "  (_(__)___.' ")
-    MOON = ("  _..", ".' .'", "|  | ", "'. '.", "  '``")
     CUP = ("._____.", "|`````|)", "'-----'")
 
     def _prepare(self, width: int, height: int) -> None:
@@ -1616,10 +1750,10 @@ class Lofi(Scene):
         desk = height - (3 if big else 1)
         sill = max(1, desk - (2 if big else 0))
 
-        frame = blank(width, height)
+        frame = blank(width, height, self.fine)
         frame.chars[self._stars] = ord(".")
         if big:
-            stamp(frame, 2, int(0.82 * width), self.MOON, HIGHLIGHT)
+            self._moon(frame, 2, int(0.82 * width))
         # The city outside. Every building is a pitch.
         level = self._tall[self._pitch]
         roof = sill - np.round((0.12 + 0.62 * level) * self._share * sill).astype(int)
@@ -1627,7 +1761,7 @@ class Lofi(Scene):
         frame.chars[inside] = SPACE
         window = inside & ((x + y * 3) % 2 == 0) & ~self._wall
         lit = window & (self._curtain < 0.12 + 0.55 * level)
-        frame.chars[lit] = ord(".")
+        frame.chars[lit] = 0x25AA if self.fine else ord(".")
         frame.colors[lit] = np.broadcast_to(STEPS // 2 + 1, lit.shape)[lit]
         edge = inside & self._wall
         frame.chars[edge] = ord("|")
@@ -1766,10 +1900,10 @@ class Cats(Scene):
         rail = height - 1 - legs
         top = rail - tall
 
-        frame = blank(width, height)
+        frame = blank(width, height, self.fine)
         frame.chars[self._stars] = ord(".")
         if top >= 4 and width >= 40:
-            stamp(frame, 1, width - 9, Lofi.MOON, HIGHLIGHT)
+            self._moon(frame, 1, width - 9)
         if size and top >= 4:
             self._houses(frame, top)
         self._fence(frame, rail)
@@ -1857,7 +1991,8 @@ class Cats(Scene):
         for up, column in self._notes:
             sway = 1.5 * np.sin(up * 0.7)
             color = STEPS - 2 - round(up)  # they fade away
-            stamp(frame, round(top - 2 - up), round(column + sway), self.NOTE, color)
+            note = ("\u266a",) if self.fine else self.NOTE
+            stamp(frame, round(top - 2 - up), round(column + sway), note, color)
 
 
 class Visualizer:
@@ -1871,8 +2006,7 @@ class Visualizer:
 
     def __init__(self, live: bool = False) -> None:
         self.mode = MODES[0]
-        self.fine = False  # made of dots, where that is possible
-        self.unicode = False  # more than ASCII may be drawn
+        self.unicode = False  # dots and symbols instead of ASCII
         kinds = (
             Bars, Waveform, Mirror, Stars, Donut, Horizon, Galaxy, Helix, Fireworks,
             Train, City, Vinyl, Jellyfish, Sakura, Lanterns, Lofi, Cats,
@@ -1886,12 +2020,8 @@ class Visualizer:
 
     def draw(self, samples, rate: int, width: int, height: int, dt: float) -> Frame:
         picture = self._modes[self.mode]
-        if self.mode == "sakura":
-            picture.fine = self.unicode
-        if self.mode not in FINE_MODES:
-            return picture.draw(samples, rate, width, height, dt)
-        picture.fine = self.fine
-        if not self.fine:
+        picture.fine = self.unicode
+        if not self.unicode or self.mode not in FINE_MODES:
             return picture.draw(samples, rate, width, height, dt)
         frame = picture.draw(samples, rate, 2 * width, 4 * height, dt)
         return dots(frame, FINE_MODES[self.mode])
